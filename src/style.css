@@ -167,7 +167,14 @@ h1, h2, h3, p { margin: 0; }
 .text-button { border: 0; background: transparent; color: #a7c4e4; font-size: 11px; font-weight: 810; padding: 8px 3px; }
 .text-button:hover { text-decoration: underline; }
 .source-body { margin-top: 7px; }
-.source-guide { color: var(--muted); font-size: 12px; line-height: 1.5; margin-bottom: 8px; }
+.source-guide { color: var(--muted); font-size: 13px; line-height: 1.5; padding: 8px 0 3px; }
+.source-actions { display: flex; flex-wrap: wrap; gap: 7px 14px; }
+.source-actions button { min-height: 40px; }
+.report-progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 9px 0 3px; font-size: 13px; }
+.report-progress p { color: var(--muted); }
+.report-progress strong { color: var(--ink); }
+.report-progress.approve p, .report-progress a { color: var(--mint); }
+.report-progress a { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; text-underline-offset: 3px; }
 .source-body textarea, .source-lines { display: block; width: 100%; background: #101823; border: 1px solid #2d4052; color: #d1deec; padding: 9px; border-radius: 7px; min-height: 95px; font: 11px/1.6 var(--mono); overflow-wrap: anywhere; }
 .source-body textarea { min-height: 122px; resize: vertical; }
 .source-lines { list-style: none; margin: 0; padding: 4px 0; max-height: 200px; overflow-y: auto; }

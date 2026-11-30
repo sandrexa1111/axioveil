@@ -113,8 +113,10 @@ export function App() {
   const devicePreparing = useRef(false);
   const activeSection = useRef<HTMLElement>(null);
   const sourceInput = useRef<HTMLTextAreaElement>(null);
+  const priceInput = useRef<HTMLInputElement>(null);
   const selected = worlds[worldId];
   const evidenceReceipt = selected.candidates ?? selected.receipt;
+  const canPasteReport = device !== 'unavailable';
   const program = compiled?.program ?? DEMO_POLICY;
   const inspected = programPending ?? compiled;
   const inspectedProgram = inspected?.program ?? DEMO_POLICY;
@@ -204,7 +206,7 @@ export function App() {
     setEvidenceOpen(true);
     requestAnimationFrame(() => {
       document.getElementById(focusSource ? 'private-source' : 'private-evidence')?.scrollIntoView({ block: 'start' });
-      if (focusSource) sourceInput.current?.focus({ preventScroll: true });
+      if (focusSource) (sourceInput.current ?? priceInput.current)?.focus({ preventScroll: true });
     });
   }
 
@@ -342,7 +344,7 @@ export function App() {
     : device === 'downloadable' ? 'Nano setup available'
     : device === 'downloading' ? 'Preparing Nano'
     : device === 'checking' ? 'Checking device'
-    : 'Nano unavailable';
+    : 'Demo ready';
   const world = WORLDS.find(({ id }) => id === worldId);
   const caseName = world?.name ?? 'Your report';
   const compileMode = compiled === recordedProgram ? 'replay' : compiled ? 'live' : 'reference';
@@ -426,7 +428,8 @@ export function App() {
             <a href="#decision">Decision</a><a href="#boundary">Boundary</a><a href="#verification">Verification</a>
           </nav>
           <div className="top-status"><span className={'signal-dot ' + (online ? 'is-online' : '')} />
-            <span>{online ? 'Online' : 'Offline'}</span><i /><Cpu size={15} /> <span>{statusText}</span>
+            <span>{online ? 'Online' : 'Offline'}</span><i /><Cpu size={15} />
+            <span title={device === 'unavailable' ? 'Nano is unavailable in this browser. The demo and manual inputs are ready.' : undefined}>{statusText}</span>
           </div>
         </div>
       </header>
@@ -515,9 +518,9 @@ export function App() {
                   <div><FileInput size={17} /><span>{world?.title ?? 'Your private document'}</span></div>
                   {worldId !== 'custom' && <button className="text-button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>Source <ChevronDown size={15} /></button>}
                 </div>
-                {(sourceOpen || worldId === 'custom') && <div className="source-body">
+                {worldId === 'custom' && <p className="source-guide">{device === 'available' ? 'Paste a report, extract with Nano, then confirm the cited fields. You can also enter the fields directly.' : 'Enter the five facts below to get a decision. A prepared desktop Chrome can also extract from report text.'}</p>}
+                {(worldId === 'custom' ? canPasteReport : sourceOpen) && <div className="source-body">
                   {worldId === 'custom' ? <>
-                    <p className="source-guide">{device === 'available' ? 'Paste a report, extract with Nano, then confirm the cited fields. You can also enter the fields directly.' : 'Enter an offer, budget, risk score, risk limit and compliance status below. A prepared desktop Chrome can also extract from a report.'}</p>
                     <textarea ref={sourceInput} aria-label="Private procurement report" maxLength={MAX_SOURCE_CHARS} placeholder="Paste the private procurement report…" value={selected.source}
                       onChange={(event) => editSource(event.target.value)} spellCheck={false} autoComplete="off" />
                     <input type="file" accept=".txt,text/plain" hidden ref={importRef} onChange={async (event) => {
@@ -534,7 +537,11 @@ export function App() {
                         editSource(source);
                       } catch (failure) { setError(errorMessage(failure)); }
                     }} />
-                    <button className="text-button" onClick={() => importRef.current?.click()}>Import TXT</button>
+                    <div className="source-actions">
+                      <button className="text-button" onClick={() => importRef.current?.click()}>Import TXT</button>
+                      {!selected.source && Object.keys(actualFacts).length === 0 && <button className="text-button"
+                        onClick={() => editSource(WORLDS[0].source)}>Load sample report</button>}
+                    </div>
                     {activeCitation !== null && selected.source.split(/\r\n?|\n/)[activeCitation - 1] && <p id={'evidence-' + activeCitation} className="cited-quote">
                       <span>{lineLabel(activeCitation)}</span>{selected.source.split(/\r\n?|\n/)[activeCitation - 1]}
                     </p>}
@@ -559,12 +566,17 @@ export function App() {
                           <option value="">Unknown</option><option value="yes">Verified</option><option value="no">Failed</option>
                         </select>
                         : <span className={'fact-input' + (unsupported ? ' invalid' : '')}>
-                          <input id={'fact-' + field} aria-invalid={unsupported} type="text" inputMode="decimal" value={selected.values[field]} maxLength={14}
+                          <input id={'fact-' + field} ref={field === 'price' ? priceInput : undefined} aria-invalid={unsupported} type="text" inputMode={suffix === 'EUR' ? 'decimal' : 'numeric'} value={selected.values[field]} maxLength={14}
                             placeholder="Unknown" onChange={(event) => editValue(field, event.target.value)} /><span>{suffix}</span>
                         </span>}
                     </div>;
                   })}
                 </div>
+                {worldId === 'custom' && <div className={'report-progress ' + evaluation.outcome}>
+                  <p aria-live="polite"><strong>{Object.keys(actualFacts).length} of {PRIVATE_FIELDS.length} fields</strong>
+                    {' · '}{outcomeLabels[evaluation.outcome]}</p>
+                  <a href="#decision">View decision <ArrowUpRight size={14} /></a>
+                </div>}
                 {selected.candidates && <div className="review-evidence">
                   <h3>Review Nano’s evidence</h3>
                   {PRIVATE_FIELDS.map((field) => {
@@ -578,9 +590,9 @@ export function App() {
                   <button className="button teal" onClick={confirmEvidence}><Check size={16} /> Use reviewed evidence</button>
                 </div>}
                 <div className="evidence-actions">
-                  <button className="button teal" disabled={extracting !== null || !selected.source.trim() || device !== 'available'} onClick={() => void extract()}>
+                  {canPasteReport && <button className="button teal" disabled={extracting !== null || !selected.source.trim() || device !== 'available'} onClick={() => void extract()}>
                     <Cpu size={17} /> {extracting === worldId ? 'Extracting evidence…' : 'Extract with Nano'}
-                  </button>
+                  </button>}
                   {device === 'downloadable' && <button className="button quiet" onClick={() => void prepare()}><ArrowDownToLine size={16} /> Prepare local model</button>}
                   {device === 'downloading' && <span className="inline-status">Chrome model download {download > 0 ? Math.round(download * 100) + '%' : 'queued'}</span>}
                   {evidenceReceipt && <span className="inline-status"><Fingerprint size={13} /> On device · {(evidenceReceipt.elapsedMs / 1000).toFixed(1)} s</span>}
