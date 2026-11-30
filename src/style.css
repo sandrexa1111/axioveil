@@ -49,7 +49,10 @@ h1, h2, h3, p { margin: 0; }
 .case-intro { display: flex; justify-content: space-between; align-items: end; gap: 21px; padding: 28px 0 20px; }
 .case-kicker { color: #9acfbf; }
 .case-intro h1 { font-size: clamp(29px, 3.2vw, 46px); line-height: 1.06; letter-spacing: -.057em; margin: 5px 0 7px; font-weight: 840; }
-.case-intro p:last-child { color: var(--muted); font-size: 13px; line-height: 1.55; max-width: 675px; }
+.case-description { color: var(--muted); font-size: 13px; line-height: 1.55; max-width: 675px; }
+.case-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.case-actions .button { min-height: 44px; }
+.case-actions .quiet[aria-pressed="true"] { border-color: #9acfbf; }
 .case-context { display: grid; justify-items: end; align-content: end; gap: 5px; text-align: right; min-width: 170px; }
 .case-context strong { font-size: 13px; color: var(--ink); }
 .case-context-label { color: var(--quiet); font-size: 9px; }
@@ -64,6 +67,11 @@ h1, h2, h3, p { margin: 0; }
 .button.teal, .button.primary-action { background: #a7e9c7; color: #17352b; border-color: #aeeccc; }
 .button.teal:hover:not(:disabled), .button.primary-action:hover:not(:disabled) { background: #c6f5da; border-color: #c6f5da; }
 .observatory-grid { display: grid; grid-template-columns: minmax(0, .89fr) minmax(0, 1.31fr); grid-template-areas: "decision landscape" "worlds landscape"; gap: 16px; align-items: start; }
+.observatory-grid.report-observatory { grid-template-areas: "landscape provenance"; grid-template-columns: minmax(0, 1.31fr) minmax(0, .89fr); margin-top: 16px; }
+.report-provenance { grid-area: provenance; }
+.report-entry .decision-panel { grid-area: auto; align-self: start; }
+.report-entry .decision-panel.awaiting-evidence { --decision: #a4d5fb; }
+.report-entry .awaiting-evidence .decision-verdict h2 { font-size: clamp(29px, 3.2vw, 46px); }
 .decision-panel { grid-area: decision; --decision: var(--rose); display: flex; flex-direction: column; min-width: 0; padding: 20px 21px; background: #182229; border: 1px solid var(--line); border-top: 2px solid var(--decision); border-radius: var(--radius); }
 .decision-panel.approve { --decision: var(--mint); }
 .decision-panel.review { --decision: var(--gold); }
@@ -127,8 +135,6 @@ h1, h2, h3, p { margin: 0; }
 .section-title .overline { margin-bottom: 4px; color: var(--quiet); }
 .comparison-title { margin-top: 0; margin-bottom: 9px; align-items: center; }
 .comparison-title h2 { font-size: clamp(20px,2.1vw,27px); }
-.worlds-actions { display: flex; align-items: end; gap: 5px; flex-direction: column; }
-.worlds-actions .button { min-height: 34px; }
 .generation-count { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font: 600 10px/1.35 var(--mono); }
 .generation-count .signal-dot { color: var(--mint); }
 .world-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
@@ -168,7 +174,7 @@ h1, h2, h3, p { margin: 0; }
 .text-button:hover { text-decoration: underline; }
 .source-body { margin-top: 7px; }
 .source-guide { color: var(--muted); font-size: 13px; line-height: 1.5; padding: 8px 0 3px; }
-.source-actions { display: flex; flex-wrap: wrap; gap: 7px 14px; }
+.source-actions { display: flex; flex-wrap: wrap; gap: 7px 14px; margin-top: 7px; }
 .source-actions button { min-height: 40px; }
 .report-progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 9px 0 3px; font-size: 13px; }
 .report-progress p { color: var(--muted); }
@@ -249,14 +255,14 @@ h1, h2, h3, p { margin: 0; }
   .header-links { display: none; }
   .case-intro { padding: 20px 0 12px; align-items: start; }
   .case-context { min-width: 0; }
-  .case-context strong, .case-context-label { display: none; }
+  .case-context strong { display: none; }
   .case-context > span:last-child { font-size: 9px; justify-content: end; }
   .observatory-grid { grid-template-columns: minmax(0,1fr); grid-template-areas: "decision" "worlds" "landscape"; }
+  .observatory-grid.report-observatory { grid-template-areas: "landscape" "provenance"; grid-template-columns: minmax(0, 1fr); }
   .decision-panel { padding: 15px; }
   .decision-verdict h2 { font-size: clamp(34px, 9.2vw, 52px); }
   .decision-inputs { margin-top: 12px; }
   .world-card { padding: 9px; }
-  .worlds-actions { gap: 5px; }
   .generation-count { font-size: 9px; }
   .detail-grid { grid-template-columns: minmax(0,1fr); }
   .details-section { margin-top: 23px; }
@@ -271,9 +277,7 @@ h1, h2, h3, p { margin: 0; }
   .case-intro { display: grid; gap: 5px; grid-template-columns: 1fr; }
   .case-context { justify-items: start; }
   .case-intro h1 { max-width: 16ch; }
-  .case-intro p:last-child { font-size: 12px; }
-  .worlds-actions { align-items: end; flex-direction: column; justify-content: flex-end; gap: 4px; }
-  .worlds-actions .button { min-height: 34px; }
+  .case-description { font-size: 12px; }
   .generation-count { text-align: right; font-size: 8.5px; }
   .world-cards { grid-template-columns: minmax(0,1fr); gap: 4px; }
   .world-card { padding: 8px 9px; gap: 4px 8px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); min-height: 65px; }
@@ -290,6 +294,7 @@ h1, h2, h3, p { margin: 0; }
   .section-title { align-items: center; }
   .footnote { flex-wrap: wrap; }
 }
+.details-section.report-entry { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   .button, .world-card { transition: none; }
 }

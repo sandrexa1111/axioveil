@@ -18,20 +18,30 @@ type DecisionLeadProps = {
   counterfactual: Counterfactual;
   facts: Facts;
   caseName: string;
+  awaitingEvidence?: boolean;
   actual?: { facts: Facts; evaluation: Evaluation };
   nextAction: string;
   onNext: () => void;
   onTest?: () => void;
 };
 
-export function DecisionLead({ evaluation, counterfactual, facts, caseName, actual, nextAction, onNext, onTest }: DecisionLeadProps) {
+export function DecisionLead({ evaluation, counterfactual, facts, caseName, awaitingEvidence, actual, nextAction, onNext, onTest }: DecisionLeadProps) {
   const title = outcomeLabels[evaluation.outcome];
   const flagged = evaluation.trace.filter((rule) => rule.matched).length;
   const gates = evaluation.appliedRule === 'mandatory-compliance' ? 'Mandatory compliance'
     : evaluation.missing.length ? 'Required evidence'
     : flagged ? flagged + (flagged === 1 ? ' policy condition flagged' : ' policy conditions flagged') : 'All required checks cleared';
+  if (awaitingEvidence) {
+    return <section className="decision-panel awaiting-evidence" id="offer-result" aria-label="Current decision">
+      <div className="decision-head"><p className="overline"><span className="signal-dot" /> Current decision</p></div>
+      <div className="decision-verdict" aria-live="polite">
+        <h2>Awaiting evidence</h2>
+        <p>Your decision and the changes that could make the offer pass will appear here as you enter facts.</p>
+      </div>
+    </section>;
+  }
   return (
-    <section className={'decision-panel ' + evaluation.outcome} aria-label="Current decision">
+    <section className={'decision-panel ' + evaluation.outcome} id="offer-result" aria-label="Current decision">
       <div className="decision-head">
         <p className={'overline' + (actual ? ' what-if-label' : '')}><span className="signal-dot" /> {actual ? 'What-if preview' : 'Current decision'}</p>
         <span className="case-label">{caseName}</span>
@@ -74,20 +84,17 @@ export function DecisionLead({ evaluation, counterfactual, facts, caseName, actu
 type WorldId = typeof WORLDS[number]['id'];
 export type WorldComparison = { id: WorldId; facts: Facts; evaluation: Evaluation; counterfactual: Counterfactual; assurance: Assurance };
 
-export function WorldCompare({ summaries, activeId, sessionCloudAttempts, attemptsSinceApplied, programLabel, onSelect, onCustom }: {
+export function WorldCompare({ summaries, activeId, sessionCloudAttempts, attemptsSinceApplied, programLabel, onSelect }: {
   summaries: WorldComparison[]; activeId: string; sessionCloudAttempts: number; attemptsSinceApplied: number; programLabel: string;
-  onSelect: (id: WorldId) => void; onCustom: () => void;
+  onSelect: (id: WorldId) => void;
 }) {
   return (
     <section className="worlds-panel" id="worlds" aria-labelledby="worlds-heading">
       <header className="section-title comparison-title">
-        <div><p className="overline">Private scenarios</p><h2 id="worlds-heading">Compare private worlds</h2></div>
-        <div className="worlds-actions">
-          <span className="generation-count" title={programLabel + ' · ' + sessionCloudAttempts + ' cloud generation calls initiated by this tab'}>
-            <span className="signal-dot" /> {attemptsSinceApplied} cloud calls since policy loaded
-          </span>
-          <button className="button quiet" onClick={onCustom} aria-pressed={activeId === 'custom'}>Use your report <ArrowUpRight size={14} /></button>
-        </div>
+        <div><p className="overline">Synthetic examples</p><h2 id="worlds-heading">Compare sample offers</h2></div>
+        <span className="generation-count" title={programLabel + ' · ' + sessionCloudAttempts + ' cloud generation calls initiated by this tab'}>
+          <span className="signal-dot" /> {attemptsSinceApplied} cloud calls since policy loaded
+        </span>
       </header>
       <div className="world-cards" aria-label="Compare private scenarios">
         {WORLDS.map((world) => {

@@ -86,7 +86,7 @@ function programName(compiled: CompiledProgramResult | null) {
 
 export function App() {
   const [worlds, setWorlds] = useState(initialWorlds);
-  const [worldId, setWorldId] = useState<ScenarioId>('original');
+  const [worldId, setWorldId] = useState<ScenarioId>('custom');
   const [simulation, setSimulation] = useState<Simulation | null>(null);
   const [compiled, setCompiled] = useState<CompiledProgramResult | null>(cloudConfig.ready ? null : recordedProgram);
   const [programPending, setProgramPending] = useState<CompiledProgramResult | null>(null);
@@ -101,7 +101,7 @@ export function App() {
   const [online, setOnline] = useState(navigator.onLine);
   const [error, setError] = useState('');
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(true);
   const [focusedRule, setFocusedRule] = useState('');
   const [receiptNote, setReceiptNote] = useState('');
   const [activeCitation, setActiveCitation] = useState<number | null>(null);
@@ -183,6 +183,7 @@ export function App() {
   function switchWorld(id: ScenarioId, reveal = false) {
     setSimulation(null);
     setWorldId(id);
+    setEvidenceOpen(id === 'custom');
     setSourceOpen(false);
     setActiveCitation(null);
     setFocusedRule('');
@@ -344,11 +345,12 @@ export function App() {
     : device === 'downloadable' ? 'Nano setup available'
     : device === 'downloading' ? 'Preparing Nano'
     : device === 'checking' ? 'Checking device'
-    : 'Demo ready';
+    : 'Manual entry ready';
   const world = WORLDS.find(({ id }) => id === worldId);
   const caseName = world?.name ?? 'Your report';
   const compileMode = compiled === recordedProgram ? 'replay' : compiled ? 'live' : 'reference';
   const evidenceMode = selected.origin === 'nano' ? 'device' : selected.origin === 'fixture' ? 'fixture' : selected.source || Object.keys(actualFacts).length ? 'manual' : 'none';
+  const fieldCount = Object.keys(actualFacts).length;
   const compilePhase = compiling ? 'compiling' : programPending ? 'validated' : compiled ? 'applied' : 'idle';
   const currentRule = evaluation.trace.find(({ id }) => id === focusedRule);
   const exactTarget = !preview && facts.price !== undefined && facts.risk !== undefined && counterfactual.status === 'exact' && counterfactual.changes.length
@@ -417,6 +419,156 @@ export function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const ruleProvenance = (
+    <div className={'detail-column' + (world ? '' : ' report-provenance')}>
+      <h3>Decision provenance</h3>
+      <p>{evaluation.trace.length ? 'Select an evaluated rule to inspect its evidence.' : evaluation.reason}</p>
+      {evaluation.trace.length > 0 && <div className="rule-list">
+        {evaluation.trace.map((rule) => <button key={rule.id} type="button" aria-pressed={focusedRule === rule.id}
+          className={rule.matched ? 'is-matched' : ''} onClick={() => {
+            setFocusedRule(rule.id);
+            const ref = decisionReference(rule.left.slot) ?? (rule.right.slot ? decisionReference(rule.right.slot) : undefined);
+            setActiveCitation(ref?.lineId ?? null);
+            if (ref) { setSourceOpen(true); setEvidenceOpen(true); }
+          }}>
+          <span><strong>{describeCondition(program.rules.find(({ id }) => id === rule.id)!)}</strong>
+            <small>{rule.applied ? 'Decisive · ' + outcomeLabels[rule.outcome] : rule.matched ? 'Also matched · ' + outcomeLabels[rule.outcome] : 'Cleared'}</small></span><ArrowUpRight size={16} />
+        </button>)}
+      </div>}
+      {currentRule && <div className="rule-detail" aria-live="polite">
+        <p><strong>{formatFact(currentRule.left.slot, currentRule.left.value)} {operations[currentRule.op]} {formatFact(currentRule.left.slot, currentRule.right.value)}</strong>
+          <span> · {currentRule.matched ? 'Matched' : 'Cleared'}</span></p>
+        {!currentRule.matched && <p>If matched, this rule recommends “{outcomeLabels[currentRule.outcome]}”.</p>}
+        {[currentRule.left.slot, currentRule.right.slot].filter((slot): slot is NonNullable<typeof slot> => Boolean(slot)).map((slot) => {
+          const ref = decisionReference(slot);
+          return <p key={slot} className="rule-reference"><span>{FIELD_LABELS[slot]}</span>
+            {ref ? <button className="citation" onClick={() => cite(ref.lineId)}>{lineLabel(ref.lineId)}</button> : <small>{preview && facts[slot] !== actualFacts[slot] ? 'What-if value' : 'Uncited'}</small>}
+            {ref && <q>{ref.quote}</q>}</p>;
+        })}
+      </div>}
+      <button className="button quiet inspect-button" onClick={() => showModal('inspect')}><Braces size={16} /> Inspect decision program</button>
+    </div>
+  );
+  const reportControls = (
+    <div className="detail-column" id="private-source">
+      <div className="evidence-summary">
+        <div><h3>Private source</h3>
+          <p>{evidenceMode === 'fixture' ? 'Synthetic report · pre-entered facts'
+            : evidenceMode === 'device' ? 'Reviewed Nano extraction · uncited edits are manual' : 'Manual or incomplete evidence'}</p></div>
+        <button className="button quiet" aria-expanded={evidenceOpen} aria-controls="private-source-controls"
+          onClick={() => setEvidenceOpen(!evidenceOpen)}>{evidenceOpen ? 'Hide inputs' : 'Review inputs'} <ChevronDown size={16} /></button>
+      </div>
+      {evidenceOpen && <div id="private-source-controls">
+        <div className="source-status">
+          <div><FileInput size={17} /><span>{world?.title ?? 'Your private document'}</span></div>
+          {worldId !== 'custom' && <button className="text-button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>Source <ChevronDown size={15} /></button>}
+        </div>
+        {worldId === 'custom' && <p className="source-guide">{device === 'available' ? 'Paste a report, extract with Nano, then confirm the cited fields. You can also enter the fields directly.' : 'Enter the five facts below to get a decision. A prepared desktop Chrome can also extract from report text.'}</p>}
+        {(worldId === 'custom' ? canPasteReport : sourceOpen) && <div className="source-body">
+          {worldId === 'custom' ? <>
+            <textarea ref={sourceInput} aria-label="Private procurement report" maxLength={MAX_SOURCE_CHARS} placeholder="Paste the private procurement report…" value={selected.source}
+              onChange={(event) => editSource(event.target.value)} spellCheck={false} autoComplete="off" />
+            <input type="file" accept=".txt,text/plain" hidden ref={importRef} onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              if (!file.name.toLowerCase().endsWith('.txt') || file.size > MAX_SOURCE_CHARS * 4) {
+                setError('Choose a plain-text file within the source size limit.');
+                return;
+              }
+              try {
+                const source = await file.text();
+                makeRawDocument(source);
+                editSource(source);
+              } catch (failure) { setError(errorMessage(failure)); }
+            }} />
+            <div className="source-actions">
+              <button className="button teal" disabled={extracting !== null || !selected.source.trim() || device !== 'available'} onClick={() => void extract()}>
+                <Cpu size={17} /> {extracting === worldId ? 'Extracting evidence…' : 'Extract with Nano'}
+              </button>
+              <button className="text-button" onClick={() => importRef.current?.click()}>Import TXT</button>
+            </div>
+            {activeCitation !== null && selected.source.split(/\r\n?|\n/)[activeCitation - 1] && <p id={'evidence-' + activeCitation} className="cited-quote">
+              <span>{lineLabel(activeCitation)}</span>{selected.source.split(/\r\n?|\n/)[activeCitation - 1]}
+            </p>}
+          </> : <ol className="source-lines">
+            {selected.source.split('\n').map((line, index) => <li key={index} id={'evidence-' + (index + 1)} className={activeCitation === index + 1 ? 'highlight' : ''}>
+              <span>{lineLabel(index + 1)}</span>{line}
+            </li>)}
+          </ol>}
+        </div>}
+
+        <div className="fact-fields">
+          {PRIVATE_FIELDS.map((field) => {
+            const ref = selected.refs[field];
+            const unsupported = selected.values[field] !== '' && actualFacts[field] === undefined;
+            const suffix = field === 'price' || field === 'budget' ? 'EUR' : '/ 100';
+            return <div className="fact-row" key={field}>
+              <div><label htmlFor={'fact-' + field}>{FIELD_LABELS[field]}</label>
+                {ref ? <button className="citation" title={ref.quote} onClick={() => cite(ref.lineId)}>{lineLabel(ref.lineId)}</button>
+                  : <small>{selected.values[field] === '' ? 'Missing' : 'Manual'}</small>}</div>
+              {field === 'compliance'
+                ? <select id={'fact-' + field} value={selected.values[field]} onChange={(event) => editValue(field, event.target.value)}>
+                  <option value="">Unknown</option><option value="yes">Verified</option><option value="no">Failed</option>
+                </select>
+                : <span className={'fact-input' + (unsupported ? ' invalid' : '')}>
+                  <input id={'fact-' + field} ref={field === 'price' ? priceInput : undefined} aria-invalid={unsupported} type="text" inputMode={suffix === 'EUR' ? 'decimal' : 'numeric'} value={selected.values[field]} maxLength={14}
+                    placeholder="Unknown" onChange={(event) => editValue(field, event.target.value)} /><span>{suffix}</span>
+                </span>}
+            </div>;
+          })}
+        </div>
+        {worldId === 'custom' && <div className={'report-progress ' + evaluation.outcome}>
+        <p aria-live="polite"><strong>{fieldCount} of {PRIVATE_FIELDS.length} fields</strong>
+          {' · '}{fieldCount ? outcomeLabels[evaluation.outcome] : 'Awaiting facts'}</p>
+        {fieldCount > 0 && <a href="#offer-result">View decision <ArrowUpRight size={14} /></a>}
+        </div>}
+        {selected.candidates && <div className="review-evidence">
+          <h3>Review Nano’s evidence</h3>
+          {PRIVATE_FIELDS.map((field) => {
+            const candidate = selected.candidates?.values[field];
+            const conflict = selected.candidates?.conflicts.includes(field);
+            return <div className="candidate" key={field}><strong>{FIELD_LABELS[field]}</strong>
+              <span>{!candidate || conflict ? conflict ? 'Conflicting evidence' : 'No verified quote' : formatFact(field, candidate.value)}</span>
+              {candidate && !conflict && <button title={candidate.quote} className="citation" onClick={() => cite(candidate.lineId)}>{lineLabel(candidate.lineId)}</button>}
+            </div>;
+          })}
+          <button className="button teal" onClick={confirmEvidence}><Check size={16} /> Use reviewed evidence</button>
+        </div>}
+        <div className="evidence-actions">
+        {world && canPasteReport && <button className="button teal" disabled={extracting !== null || !selected.source.trim() || device !== 'available'} onClick={() => void extract()}>
+            <Cpu size={17} /> {extracting === worldId ? 'Extracting evidence…' : 'Extract with Nano'}
+          </button>}
+          {device === 'downloadable' && <button className="button quiet" onClick={() => void prepare()}><ArrowDownToLine size={16} /> Prepare local model</button>}
+          {device === 'downloading' && <span className="inline-status">Chrome model download {download > 0 ? Math.round(download * 100) + '%' : 'queued'}</span>}
+          {evidenceReceipt && <span className="inline-status"><Fingerprint size={13} /> On device · {(evidenceReceipt.elapsedMs / 1000).toFixed(1)} s</span>}
+          {(device === 'unavailable' || device === 'downloading') && <details className="runtime-help">
+            <summary>Device setup and demo mode</summary><p>Use eligible desktop Chrome for Nano. Enable Gemma 4 for Built-in AI and Prompt API multimodal input in <code>chrome://flags</code>. Check model progress in <code>chrome://on-device-internals</code>. The synthetic scenarios and manual inputs remain available here.</p>
+          </details>}
+        </div>
+      </div>}
+    </div>
+  );
+  const decisionPanel = (
+    <DecisionLead evaluation={evaluation} counterfactual={counterfactual} facts={facts} caseName={caseName}
+      awaitingEvidence={!world && fieldCount === 0}
+      actual={preview ? { facts: actualFacts, evaluation: evaluatePolicy(program, actualFacts) } : undefined}
+      nextAction={nextAction} onNext={nextDecisionAction}
+      onTest={exactTarget ? () => explorePoint(exactTarget.price, exactTarget.risk) : undefined} />
+  );
+  const evidenceSection = (
+    <section className={'details-section' + (world ? '' : ' report-entry')} id="private-evidence" aria-labelledby="evidence-heading">
+      <header className="section-title">
+        <div><p className="overline">Private device</p><h2 id="evidence-heading">{world ? 'Evidence and decision receipt' : 'Your supplier report'}</h2></div>
+        {(world || fieldCount > 0) && <button type="button" className="button quiet" onClick={() => showModal('receipt')}><Fingerprint size={16} /> View decision receipt</button>}
+      </header>
+      <div className="detail-grid">
+        {world ? ruleProvenance : reportControls}
+        {world ? reportControls : decisionPanel}
+      </div>
+    </section>
+  );
+
   return (
     <>
       <header className="topbar">
@@ -429,7 +581,7 @@ export function App() {
           </nav>
           <div className="top-status"><span className={'signal-dot ' + (online ? 'is-online' : '')} />
             <span>{online ? 'Online' : 'Offline'}</span><i /><Cpu size={15} />
-            <span title={device === 'unavailable' ? 'Nano is unavailable in this browser. The demo and manual inputs are ready.' : undefined}>{statusText}</span>
+            <span title={device === 'unavailable' ? 'Nano is unavailable in this browser. You can enter facts directly.' : undefined}>{statusText}</span>
           </div>
         </div>
       </header>
@@ -439,12 +591,19 @@ export function App() {
           <div>
             <p className="overline case-kicker">The confidential intelligence runtime</p>
             <h1 id="case-heading">Private Decision Observatory</h1>
-            <p>{compileMode === 'reference' ? 'Compare private supplier outcomes under the reference policy, or compile a new one with Gemini.'
-              : 'Check a private supplier offer, then test what would make it pass. Your evidence stays in this browser.'}</p>
+            <p className="case-description">Check your supplier offer against budget, risk and compliance. Your evidence stays in this browser.</p>
+            <div className="case-actions" aria-label="Choose a workflow">
+              <button type="button" className="button primary-action" aria-pressed={!world} onClick={usePrivateReport}>
+                Use your report <ArrowRight size={17} />
+              </button>
+              <button type="button" className="button quiet" aria-pressed={Boolean(world)} onClick={() => switchWorld('original')}>
+                Try sample walkthrough
+              </button>
+            </div>
           </div>
           <div className="case-context">
-            <span className="case-context-label">{world ? 'Synthetic procurement case' : 'Private report'}</span>
-            <strong>{world ? 'Emergency pump replacement' : 'Your procurement evidence'}</strong>
+            {world && <span className="case-context-label">Sample walkthrough · Synthetic data</span>}
+            {world && <strong>Emergency pump replacement</strong>}
             <span><span className="signal-dot" /> {compileMode === 'replay' ? 'Recorded Gemini program' : compileMode === 'live' ? 'Live Gemini program loaded' : 'Reference policy'}</span>
           </div>
         </section>
@@ -452,15 +611,13 @@ export function App() {
         {error && !modal && <div className="alert" role="alert"><CircleAlert size={18} /><span>{error}</span>
           <button aria-label="Dismiss error" onClick={() => setError('')}><X size={16} /></button></div>}
 
-        <div className="observatory-grid">
-          <DecisionLead evaluation={evaluation} counterfactual={counterfactual} facts={facts} caseName={caseName}
-            actual={preview ? { facts: actualFacts, evaluation: evaluatePolicy(program, actualFacts) } : undefined}
-            nextAction={nextAction} onNext={nextDecisionAction}
-            onTest={exactTarget ? () => explorePoint(exactTarget.price, exactTarget.risk) : undefined} />
+        {!world && evidenceSection}
 
-          <WorldCompare summaries={summaries} activeId={worldId} sessionCloudAttempts={cloudAttempts}
-            attemptsSinceApplied={cloudAttempts - attemptsAtApply} programLabel={programName(compiled)} onSelect={(id) => switchWorld(id, true)}
-            onCustom={usePrivateReport} />
+        <div className={'observatory-grid' + (world ? '' : ' report-observatory')}>
+          {world && decisionPanel}
+
+          {world && <WorldCompare summaries={summaries} activeId={worldId} sessionCloudAttempts={cloudAttempts}
+            attemptsSinceApplied={cloudAttempts - attemptsAtApply} programLabel={programName(compiled)} onSelect={(id) => switchWorld(id, true)} />}
 
           <section className="landscape-panel" id="landscape" aria-label="Decision Landscape">
             <DecisionLandscape policy={program} facts={facts} counterfactual={counterfactual} riskBand={selected.riskBand}
@@ -468,142 +625,10 @@ export function App() {
             <AssuranceStrip policy={program} facts={facts} band={selected.riskBand} assurance={assurance}
               onBandChange={(riskBand) => patchWorld(worldId, (state) => ({ ...state, riskBand }))} />
           </section>
+          {!world && ruleProvenance}
         </div>
 
-        <section className="details-section" id="private-evidence" aria-labelledby="evidence-heading">
-          <header className="section-title">
-            <div><p className="overline">Private device</p><h2 id="evidence-heading">Evidence and decision receipt</h2></div>
-            <button type="button" className="button quiet" onClick={() => showModal('receipt')}><Fingerprint size={16} /> View decision receipt</button>
-          </header>
-          <div className="detail-grid">
-            <div className="detail-column">
-              <h3>Decision provenance</h3>
-              <p>{evaluation.trace.length ? 'Select an evaluated rule to inspect its evidence.' : evaluation.reason}</p>
-              {evaluation.trace.length > 0 && <div className="rule-list">
-                {evaluation.trace.map((rule) => <button key={rule.id} type="button" aria-pressed={focusedRule === rule.id}
-                  className={rule.matched ? 'is-matched' : ''} onClick={() => {
-                    setFocusedRule(rule.id);
-                    const ref = decisionReference(rule.left.slot) ?? (rule.right.slot ? decisionReference(rule.right.slot) : undefined);
-                    setActiveCitation(ref?.lineId ?? null);
-                    if (ref) { setSourceOpen(true); setEvidenceOpen(true); }
-                  }}>
-                  <span><strong>{describeCondition(program.rules.find(({ id }) => id === rule.id)!)}</strong>
-                    <small>{rule.applied ? 'Decisive · ' + outcomeLabels[rule.outcome] : rule.matched ? 'Also matched · ' + outcomeLabels[rule.outcome] : 'Cleared'}</small></span><ArrowUpRight size={16} />
-                </button>)}
-              </div>}
-              {currentRule && <div className="rule-detail" aria-live="polite">
-                <p><strong>{formatFact(currentRule.left.slot, currentRule.left.value)} {operations[currentRule.op]} {formatFact(currentRule.left.slot, currentRule.right.value)}</strong>
-                  <span> · {currentRule.matched ? 'Matched' : 'Cleared'}</span></p>
-                {!currentRule.matched && <p>If matched, this rule recommends “{outcomeLabels[currentRule.outcome]}”.</p>}
-                {[currentRule.left.slot, currentRule.right.slot].filter((slot): slot is NonNullable<typeof slot> => Boolean(slot)).map((slot) => {
-                  const ref = decisionReference(slot);
-                  return <p key={slot} className="rule-reference"><span>{FIELD_LABELS[slot]}</span>
-                    {ref ? <button className="citation" onClick={() => cite(ref.lineId)}>{lineLabel(ref.lineId)}</button> : <small>{preview && facts[slot] !== actualFacts[slot] ? 'What-if value' : 'Uncited'}</small>}
-                    {ref && <q>{ref.quote}</q>}</p>;
-                })}
-              </div>}
-              <button className="button quiet inspect-button" onClick={() => showModal('inspect')}><Braces size={16} /> Inspect decision program</button>
-            </div>
-
-            <div className="detail-column" id="private-source">
-              <div className="evidence-summary">
-                <div><h3>Private source</h3>
-                  <p>{evidenceMode === 'fixture' ? 'Synthetic report · pre-entered facts'
-                    : evidenceMode === 'device' ? 'Reviewed Nano extraction · uncited edits are manual' : 'Manual or incomplete evidence'}</p></div>
-                <button className="button quiet" aria-expanded={evidenceOpen} aria-controls="private-source-controls"
-                  onClick={() => setEvidenceOpen(!evidenceOpen)}>{evidenceOpen ? 'Hide inputs' : 'Review inputs'} <ChevronDown size={16} /></button>
-              </div>
-              {evidenceOpen && <div id="private-source-controls">
-                <div className="source-status">
-                  <div><FileInput size={17} /><span>{world?.title ?? 'Your private document'}</span></div>
-                  {worldId !== 'custom' && <button className="text-button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>Source <ChevronDown size={15} /></button>}
-                </div>
-                {worldId === 'custom' && <p className="source-guide">{device === 'available' ? 'Paste a report, extract with Nano, then confirm the cited fields. You can also enter the fields directly.' : 'Enter the five facts below to get a decision. A prepared desktop Chrome can also extract from report text.'}</p>}
-                {(worldId === 'custom' ? canPasteReport : sourceOpen) && <div className="source-body">
-                  {worldId === 'custom' ? <>
-                    <textarea ref={sourceInput} aria-label="Private procurement report" maxLength={MAX_SOURCE_CHARS} placeholder="Paste the private procurement report…" value={selected.source}
-                      onChange={(event) => editSource(event.target.value)} spellCheck={false} autoComplete="off" />
-                    <input type="file" accept=".txt,text/plain" hidden ref={importRef} onChange={async (event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = '';
-                      if (!file) return;
-                      if (!file.name.toLowerCase().endsWith('.txt') || file.size > MAX_SOURCE_CHARS * 4) {
-                        setError('Choose a plain-text file within the source size limit.');
-                        return;
-                      }
-                      try {
-                        const source = await file.text();
-                        makeRawDocument(source);
-                        editSource(source);
-                      } catch (failure) { setError(errorMessage(failure)); }
-                    }} />
-                    <div className="source-actions">
-                      <button className="text-button" onClick={() => importRef.current?.click()}>Import TXT</button>
-                      {!selected.source && Object.keys(actualFacts).length === 0 && <button className="text-button"
-                        onClick={() => editSource(WORLDS[0].source)}>Load sample report</button>}
-                    </div>
-                    {activeCitation !== null && selected.source.split(/\r\n?|\n/)[activeCitation - 1] && <p id={'evidence-' + activeCitation} className="cited-quote">
-                      <span>{lineLabel(activeCitation)}</span>{selected.source.split(/\r\n?|\n/)[activeCitation - 1]}
-                    </p>}
-                  </> : <ol className="source-lines">
-                    {selected.source.split('\n').map((line, index) => <li key={index} id={'evidence-' + (index + 1)} className={activeCitation === index + 1 ? 'highlight' : ''}>
-                      <span>{lineLabel(index + 1)}</span>{line}
-                    </li>)}
-                  </ol>}
-                </div>}
-
-                <div className="fact-fields">
-                  {PRIVATE_FIELDS.map((field) => {
-                    const ref = selected.refs[field];
-                    const unsupported = selected.values[field] !== '' && actualFacts[field] === undefined;
-                    const suffix = field === 'price' || field === 'budget' ? 'EUR' : '/ 100';
-                    return <div className="fact-row" key={field}>
-                      <div><label htmlFor={'fact-' + field}>{FIELD_LABELS[field]}</label>
-                        {ref ? <button className="citation" title={ref.quote} onClick={() => cite(ref.lineId)}>{lineLabel(ref.lineId)}</button>
-                          : <small>{selected.values[field] === '' ? 'Missing' : 'Manual'}</small>}</div>
-                      {field === 'compliance'
-                        ? <select id={'fact-' + field} value={selected.values[field]} onChange={(event) => editValue(field, event.target.value)}>
-                          <option value="">Unknown</option><option value="yes">Verified</option><option value="no">Failed</option>
-                        </select>
-                        : <span className={'fact-input' + (unsupported ? ' invalid' : '')}>
-                          <input id={'fact-' + field} ref={field === 'price' ? priceInput : undefined} aria-invalid={unsupported} type="text" inputMode={suffix === 'EUR' ? 'decimal' : 'numeric'} value={selected.values[field]} maxLength={14}
-                            placeholder="Unknown" onChange={(event) => editValue(field, event.target.value)} /><span>{suffix}</span>
-                        </span>}
-                    </div>;
-                  })}
-                </div>
-                {worldId === 'custom' && <div className={'report-progress ' + evaluation.outcome}>
-                  <p aria-live="polite"><strong>{Object.keys(actualFacts).length} of {PRIVATE_FIELDS.length} fields</strong>
-                    {' · '}{outcomeLabels[evaluation.outcome]}</p>
-                  <a href="#decision">View decision <ArrowUpRight size={14} /></a>
-                </div>}
-                {selected.candidates && <div className="review-evidence">
-                  <h3>Review Nano’s evidence</h3>
-                  {PRIVATE_FIELDS.map((field) => {
-                    const candidate = selected.candidates?.values[field];
-                    const conflict = selected.candidates?.conflicts.includes(field);
-                    return <div className="candidate" key={field}><strong>{FIELD_LABELS[field]}</strong>
-                      <span>{!candidate || conflict ? conflict ? 'Conflicting evidence' : 'No verified quote' : formatFact(field, candidate.value)}</span>
-                      {candidate && !conflict && <button title={candidate.quote} className="citation" onClick={() => cite(candidate.lineId)}>{lineLabel(candidate.lineId)}</button>}
-                    </div>;
-                  })}
-                  <button className="button teal" onClick={confirmEvidence}><Check size={16} /> Use reviewed evidence</button>
-                </div>}
-                <div className="evidence-actions">
-                  {canPasteReport && <button className="button teal" disabled={extracting !== null || !selected.source.trim() || device !== 'available'} onClick={() => void extract()}>
-                    <Cpu size={17} /> {extracting === worldId ? 'Extracting evidence…' : 'Extract with Nano'}
-                  </button>}
-                  {device === 'downloadable' && <button className="button quiet" onClick={() => void prepare()}><ArrowDownToLine size={16} /> Prepare local model</button>}
-                  {device === 'downloading' && <span className="inline-status">Chrome model download {download > 0 ? Math.round(download * 100) + '%' : 'queued'}</span>}
-                  {evidenceReceipt && <span className="inline-status"><Fingerprint size={13} /> On device · {(evidenceReceipt.elapsedMs / 1000).toFixed(1)} s</span>}
-                  {(device === 'unavailable' || device === 'downloading') && <details className="runtime-help">
-                    <summary>Device setup and demo mode</summary><p>Use eligible desktop Chrome for Nano. Enable Gemma 4 for Built-in AI and Prompt API multimodal input in <code>chrome://flags</code>. Check model progress in <code>chrome://on-device-internals</code>. The synthetic scenarios and manual inputs remain available here.</p>
-                  </details>}
-                </div>
-              </div>}
-            </div>
-          </div>
-        </section>
+        {world && evidenceSection}
 
         <section className="details-section" id="boundary" aria-label="The Intelligence Boundary">
           <IntelligenceBoundary compileMode={compileMode} phase={compilePhase} deviceState={device}

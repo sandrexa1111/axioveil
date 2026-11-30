@@ -10,9 +10,9 @@ Compile a procurement policy with cloud Gemini. Apply the validated program to c
 
 ## Guided demo
 
-1. Select **Test these changes** to see whether a new price and risk score would pass. The original offer remains visible and the preview can be reversed.
-2. Select **Compare revised offer**, then **Test risk at 66** to see where the result switches to review. Try other values by clicking the Decision Landscape or moving its marker with the arrow keys.
-3. Select **Use your report** to enter facts manually or extract evidence with Nano in a prepared desktop Chrome. Review the evidence and export a local decision receipt. Hypothetical values are labeled and appear without source citations.
+AXIOVEIL opens on **Your supplier report**. Enter your quote, budget, risk score, risk limit and compliance status, or paste a report for Nano in a prepared desktop Chrome. Review the facts and export a local decision receipt.
+
+Select **Try sample walkthrough** for the synthetic procurement case. **Test these changes** previews the terms that make the original offer pass. **Compare revised offer**, then **Test risk at 66**, shows where that offer switches to review. You can also move the Decision Landscape marker with the pointer or arrow keys. Receipts label hypothetical values and omit their source citations.
 
 [Competition eligibility and release checks](docs/ELIGIBILITY.md)
 
