@@ -1,0 +1,42 @@
+{
+  "program": {
+    "version": 1,
+    "rules": [
+      {
+        "id": "reject-over-budget",
+        "outcome": "reject",
+        "explanation": "Reject the proposal because the bid price exceeds the approved procurement budget.",
+        "when": {
+          "left": {
+            "slot": "price"
+          },
+          "op": "gt",
+          "right": {
+            "slot": "budget"
+          }
+        }
+      },
+      {
+        "id": "review-risk-above-cap",
+        "outcome": "review",
+        "explanation": "Send the proposal for human review because supplier risk exceeds the acceptable risk cap.",
+        "when": {
+          "left": {
+            "slot": "risk"
+          },
+          "op": "gt",
+          "right": {
+            "slot": "riskCap"
+          }
+        }
+      }
+    ],
+    "fallback": "approve"
+  },
+  "source": "cloud",
+  "model": "gemini-4-hydrogen",
+  "promptBytes": 2320,
+  "elapsedMs": 8040,
+  "requestId": "156790d7-08b5-4752-9584-e06ae2853e7f",
+  "compiledAt": "2026-11-30T18:03:25.837Z"
+}

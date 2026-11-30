@@ -33,9 +33,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (event.request.mode === 'navigate' && url.pathname === '/') {
-    event.respondWith(caches.open(cacheName).then((cache) => cache.match('/')).then((entry) => entry ?? fetch(event.request)));
+    event.respondWith(caches.open(cacheName).then((cache) => cache.match('/', { ignoreVary: true })).then((entry) => entry ?? fetch(event.request)));
   } else if (staticPaths.has(url.pathname) && !url.search) {
-    event.respondWith(caches.open(cacheName).then((cache) => cache.match(event.request)).then((entry) => entry ?? fetch(event.request)));
+    // Precached files contain identical bytes for every allowed same-origin request.
+    // Module and font requests can have a different Origin header than cache.addAll.
+    event.respondWith(caches.open(cacheName).then((cache) => cache.match(url.pathname, { ignoreVary: true })).then((entry) => entry ?? fetch(event.request)));
   }
 });`,
         });

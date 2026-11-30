@@ -16,3 +16,5 @@ firebase-debug.log*
 /02_PRODUCT_AND_ARCHITECTURE.md
 /03_EXECUTION_AND_VALIDATION.md
 /04_SUBMISSION_PLAYBOOK.md
+
+/.firebaserc

@@ -1,612 +1,510 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Cloud, Cpu,
-  FileInput, FileText, Fingerprint, GitBranch, Info, ListChecks, LockKeyhole, RotateCcw,
-  ScanLine, ShieldCheck, Trash2, Wifi, WifiOff,
+  Activity, ArrowDownToLine, ArrowRight, BookOpen, Braces, Check, ChevronDown, CircleAlert,
+  Cloud, Cpu, FileInput, Fingerprint, GitBranch, Layers3, LockKeyhole, Play, ShieldCheck, X,
 } from 'lucide-react';
-import { analyzePrivate, analyzeReviewed, cloudConfig, prepareDevice, readDeviceStatus } from './ai';
-import type { AnalysisResult, DeviceState } from './ai';
-import {
-  approvePacket, composePacket, findCandidates, lineLabel, makeRawDocument, MAX_PACKET_CHARS,
-  MAX_SOURCE_CHARS, reviewedPrompt, revokePacket,
-} from './privacy';
-import type { ReviewedPacket } from './privacy';
-import { SAMPLE_LINES, SAMPLE_REPORT, SAMPLE_TITLE } from './sample';
+import { cloudConfig, compileProcurementProgram, compilePrompt, extractProcurementEvidence, prepareDevice, readDeviceStatus } from './ai';
+import type { CompiledProgramResult, CompilerObjective, DeviceState, ExtractedEvidenceResult } from './ai';
+import compiledDemo from './compiledDemo.json';
+import { DEMO_POLICY, FIELDS, analyzeAssurance, analyzeCounterfactual, evaluatePolicy, validatePolicy } from './policy';
+import type { Facts } from './policy';
+import { lineLabel, makeRawDocument, MAX_SOURCE_CHARS } from './privacy';
+import { FIELD_LABELS, PRIVATE_FIELDS, WORLDS, formatFact, formatMoney } from './worlds';
+import type { PrivateField } from './worlds';
 
-type Stage = 'source' | 'review' | 'handover';
-type Route = 'private' | 'deep' | 'hybrid';
-type Run = { route: Route; result: AnalysisResult };
-const DRAFT_KEY = 'boundary.source-draft.v1';
-const stages = [
-  { id: 'source', title: 'Private source', icon: FileText },
-  { id: 'review', title: 'Review packet', icon: ShieldCheck },
-  { id: 'handover', title: 'Handover', icon: ListChecks },
-] as const;
+type InputValues = Record<PrivateField, string>;
+type ScenarioId = typeof WORLDS[number]['id'] | 'custom';
+type EvidenceReceipt = ExtractedEvidenceResult;
+type EvidenceRef = { lineId: number; quote: string };
+type WorldState = {
+  source: string;
+  values: InputValues;
+  refs: Partial<Record<PrivateField, EvidenceRef>>;
+  candidates?: EvidenceReceipt;
+  receipt?: EvidenceReceipt;
+  origin: 'fixture' | 'human' | 'nano';
+  riskBand: number;
+};
 
-function readSavedSource() {
-  try {
-    return localStorage.getItem(DRAFT_KEY);
-  } catch {
-    return null;
+const blankValues: InputValues = { price: '', budget: '', risk: '', riskCap: '', compliance: '' };
+const outcomeLabels = { approve: 'Meets policy', review: 'Needs review', reject: 'Outside policy' };
+const operations = { gt: '>', gte: '≥', lt: '<', lte: '≤', eq: '=', ne: '≠' };
+const recordedProgram = {
+  ...compiledDemo,
+  source: 'cloud',
+  program: validatePolicy(compiledDemo.program),
+} as const satisfies CompiledProgramResult & { compiledAt: string };
+
+function toInput(facts: Facts): InputValues {
+  return {
+    price: facts.price === undefined ? '' : String(facts.price / 100),
+    budget: facts.budget === undefined ? '' : String(facts.budget / 100),
+    risk: facts.risk === undefined ? '' : String(facts.risk),
+    riskCap: facts.riskCap === undefined ? '' : String(facts.riskCap),
+    compliance: facts.compliance === undefined ? '' : facts.compliance ? 'yes' : 'no',
+  };
+}
+
+function toFacts(values: InputValues): Facts {
+  const facts: Facts = {};
+  for (const field of ['price', 'budget', 'risk', 'riskCap'] as const) {
+    const value = values[field].trim();
+    const money = field === 'price' || field === 'budget';
+    if (money ? !/^\d{1,10}(?:\.\d{1,2})?$/.test(value) : !/^\d{1,3}$/.test(value)) continue;
+    const number = money ? Math.round(Number(value) * 100) : Number(value);
+    if (number <= FIELDS[field].max) facts[field] = number;
   }
+  if (values.compliance === 'yes' || values.compliance === 'no') facts.compliance = values.compliance === 'yes';
+  return facts;
 }
 
-function toHandover(run: Run) {
-  const { result } = run;
-  const cite = (lines: number[]) => lines.length ? ` [${lines.map(lineLabel).join(', ')}]` : ' [inference]';
-  const bullets = (items: AnalysisResult['facts']) => items.map((item) => '- ' + item.text + cite(item.lines)).join('\n');
-  return [
-    '# Operations handover',
-    result.decision ? 'Decision: ' + result.decision.text + cite(result.decision.lines) : '',
-    result.summary,
-    '## Evidence\n' + bullets(result.facts),
-    '## Open questions\n' + bullets(result.questions),
-    '## Next actions\n' + bullets(result.actions),
-    'Inference source: ' + sourceLabel(result.source),
-    'Model: ' + result.model,
-    'Verify cited lines against the material used for this run.',
-  ].filter(Boolean).join('\n\n');
+function initialWorlds(): Record<ScenarioId, WorldState> {
+  const fresh = {} as Record<ScenarioId, WorldState>;
+  for (const world of WORLDS) {
+    const source = makeRawDocument(world.source);
+    const refs: WorldState['refs'] = {};
+    for (const [field, id] of Object.entries(world.sourceLines)) {
+      refs[field as PrivateField] = { lineId: id, quote: source.lines[id - 1].text };
+    }
+    fresh[world.id] = { source: world.source, values: toInput(world.facts), refs, origin: 'fixture', riskBand: world.uncertainty };
+  }
+  fresh.custom = { source: '', values: { ...blankValues }, refs: {}, origin: 'human', riskBand: 5 };
+  return fresh;
 }
 
-function sourceLabel(source: AnalysisResult['source']) {
-  if (source === 'device') return 'On device';
-  if (source === 'cloud') return 'In cloud';
-  return 'Unknown source';
+function errorMessage(error: unknown) {
+  if (error instanceof Error && error.message) return error.message;
+  return 'This action could not be completed.';
 }
 
-function reportError(error: unknown) {
-  return error instanceof Error ? error.message : 'This action could not be completed. Try again.';
-}
-
-function saveFile(text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'boundary-handover.md';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function programName(compiled: CompiledProgramResult | null) {
+  return compiled ? 'Program ' + compiled.requestId.slice(0, 8).toUpperCase() : 'Example program';
 }
 
 export function App() {
-  const [initial] = useState(readSavedSource);
-  const [source, setSource] = useState(initial ?? '');
-  const [title, setTitle] = useState(initial ? 'Saved local source' : 'Untitled report');
-  const [sample, setSample] = useState(false);
-  const [remember, setRemember] = useState(initial !== null);
-  const [stage, setStage] = useState<Stage>('source');
+  const [worlds, setWorlds] = useState(initialWorlds);
+  const [worldId, setWorldId] = useState<ScenarioId>('original');
+  const [compiled, setCompiled] = useState<CompiledProgramResult | null>(cloudConfig.ready ? null : recordedProgram);
+  const [programPending, setProgramPending] = useState<CompiledProgramResult | null>(null);
+  const [compiledCount, setCompiledCount] = useState(0);
+  const [approved, setApproved] = useState(false);
+  const [objective, setObjective] = useState<CompilerObjective>('standard');
+  const [compiling, setCompiling] = useState(false);
+  const [extracting, setExtracting] = useState<ScenarioId | null>(null);
   const [device, setDevice] = useState<DeviceState>('checking');
-  const [progress, setProgress] = useState(0);
+  const [download, setDownload] = useState(0);
   const [online, setOnline] = useState(navigator.onLine);
-  const [lineView, setLineView] = useState(false);
-  const [evidenceLine, setEvidenceLine] = useState<number | null>(null);
-  const [selected, setSelected] = useState<number[]>([]);
-  const [packet, setPacket] = useState('');
-  const [manualPacket, setManualPacket] = useState(false);
-  const [consent, setConsent] = useState(false);
-  const [route, setRoute] = useState<'deep' | 'hybrid'>('deep');
-  const [pending, setPending] = useState<Route | null>(null);
-  const [privateRun, setPrivateRun] = useState<Run | null>(null);
-  const [reviewedRun, setReviewedRun] = useState<Run | null>(null);
-  const [activeRun, setActiveRun] = useState<Run | null>(null);
-  const [handover, setHandover] = useState('');
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const cardTitle = useRef<HTMLHeadingElement>(null);
-  const request = useRef(0);
-  const approval = useRef<ReviewedPacket | null>(null);
-  const cloudRequest = useRef<AbortController | null>(null);
-  const pendingRef = useRef(false);
-  const saving = useRef(initial !== null);
-
-  let document: ReturnType<typeof makeRawDocument> | null = null;
-  let sourceIssue = '';
-  try {
-    if (source.trim()) document = makeRawDocument(source);
-  } catch (failure) {
-    sourceIssue = reportError(failure);
-  }
-  const lines = document?.lines ?? [];
-  const report = stage === 'source' ? privateRun : stage === 'review' ? reviewedRun : activeRun;
-  const residual = findCandidates(packet).length;
-  const automaticChanges = !manualPacket && document && selected.length
-    ? composePacket(document, selected).redactions.length : 0;
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [activeCitation, setActiveCitation] = useState<number | null>(null);
+  const [modal, setModal] = useState<'compile' | 'inspect' | null>(null);
+  const modalRef = useRef<HTMLDialogElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+  const localRequest = useRef(0);
+  const compileRequest = useRef<AbortController | null>(null);
+  const devicePreparing = useRef(false);
+  const selected = worlds[worldId];
+  const evidenceReceipt = selected.candidates ?? selected.receipt;
+  const program = compiled?.program ?? DEMO_POLICY;
+  const inspected = programPending ?? compiled;
+  const inspectedProgram = inspected?.program ?? DEMO_POLICY;
+  const facts = useMemo(() => toFacts(selected.values), [selected.values]);
+  const assessment = useMemo(() => {
+    const evaluation = evaluatePolicy(program, facts);
+    const counterfactual = analyzeCounterfactual(program, facts);
+    const risk = facts.risk;
+    const assurance = analyzeAssurance(program, facts, risk === undefined ? {} : { risk: {
+      min: Math.max(0, risk - selected.riskBand), max: Math.min(100, risk + selected.riskBand),
+    } });
+    return { evaluation, counterfactual, assurance };
+  }, [program, facts, selected.riskBand]);
 
   useEffect(() => {
-    const checkConnection = () => setOnline(navigator.onLine);
-    window.addEventListener('online', checkConnection);
-    window.addEventListener('offline', checkConnection);
-    let active = true;
-    void readDeviceStatus().then((next) => {
-      if (active) setDevice((current) => current === 'checking' ? next : current);
-    }).catch(() => {
-      if (active) setDevice((current) => current === 'checking' ? 'unavailable' : current);
-    });
+    let live = true;
+    const syncNetwork = () => setOnline(navigator.onLine);
+    const syncDevice = () => {
+      void readDeviceStatus().then((state) => { if (live) setDevice(state); })
+        .catch(() => { if (live) setDevice('unavailable'); });
+    };
+    syncDevice();
+    const timer = setInterval(syncDevice, 4500);
+    window.addEventListener('online', syncNetwork);
+    window.addEventListener('offline', syncNetwork);
     return () => {
-      active = false;
-      window.removeEventListener('online', checkConnection);
-      window.removeEventListener('offline', checkConnection);
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener('online', syncNetwork);
+      window.removeEventListener('offline', syncNetwork);
     };
   }, []);
 
   useEffect(() => {
-    if (device !== 'downloading' || progress > 0) return;
-    const timer = setInterval(() => {
-      void readDeviceStatus().then((next) => {
-        if (next !== 'downloading' && next !== 'checking') setDevice(next);
-      }).catch(() => {});
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [device, progress]);
+    const dialog = modalRef.current;
+    if (modal && dialog && !dialog.open) dialog.showModal();
+    if (!modal && dialog?.open) dialog.close();
+  }, [modal]);
 
   useEffect(() => {
-    try {
-      if (remember && source) localStorage.setItem(DRAFT_KEY, source);
-      else if (saving.current) localStorage.removeItem(DRAFT_KEY);
-      saving.current = remember;
-    } catch {
-      setRemember(false);
-      setNotice('This browser could not update the saved draft. Check its site storage settings.');
+    if (sourceOpen && activeCitation !== null) {
+      document.getElementById('evidence-' + activeCitation)?.scrollIntoView({ block: 'nearest' });
     }
-  }, [remember, source]);
+  }, [activeCitation, sourceOpen]);
 
-  useEffect(() => {
-    if (evidenceLine !== null) {
-      window.document.getElementById('source-line-' + evidenceLine)?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [evidenceLine, lineView, stage]);
+  function patchWorld(id: ScenarioId, patch: (value: WorldState) => WorldState) {
+    setWorlds((current) => ({ ...current, [id]: patch(current[id]) }));
+  }
 
-  function go(next: Stage) {
-    setStage(next);
+  function switchWorld(id: ScenarioId) {
+    setWorldId(id);
+    setSourceOpen(false);
+    setActiveCitation(null);
     setError('');
-    setNotice('');
-    requestAnimationFrame(() => cardTitle.current?.focus({ preventScroll: true }));
   }
 
-  function invalidatePacket() {
-    cloudRequest.current?.abort();
-    revokePacket(approval.current);
-    approval.current = null;
-    setConsent(false);
-    setReviewedRun(null);
-    if (activeRun && activeRun.route !== 'private') {
-      setActiveRun(privateRun);
-      setHandover(privateRun ? toHandover(privateRun) : '');
-    }
-    if (cloudRequest.current) request.current++;
+  function closeDialog() {
+    compileRequest.current?.abort();
+    setApproved(false);
+    setProgramPending(null);
+    setModal(null);
   }
 
-  function replaceSource(text: string, name = title, isSample = false) {
-    request.current++;
-    invalidatePacket();
-    setActiveRun(null);
-    setPrivateRun(null);
-    setHandover('');
-    setSelected(isSample ? [...SAMPLE_LINES] : []);
-    setPacket('');
-    setManualPacket(false);
-    setEvidenceLine(null);
-    setSource(text.replace(/\r\n?/g, '\n'));
-    setTitle(name);
-    setSample(isSample);
+  async function runCompiler() {
+    if (!approved || !online || !cloudConfig.ready || compileRequest.current) return;
+    const controller = new AbortController();
+    compileRequest.current = controller;
     setError('');
-    setNotice('');
-  }
-
-  function openSample() {
-    replaceSource(SAMPLE_REPORT, SAMPLE_TITLE, true);
-    setLineView(true);
-    go('source');
-  }
-
-  async function importFile(file?: File) {
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.txt') || file.size > MAX_SOURCE_CHARS * 4) {
-      setError('Choose a UTF-8 .txt file within the source size limit.');
-      return;
-    }
+    setCompiling(true);
+    setApproved(false);
     try {
-      const text = await file.text();
-      makeRawDocument(text);
-      replaceSource(text, file.name);
-      setLineView(false);
+      const result = await compileProcurementProgram(true, controller.signal, objective);
+      if (controller.signal.aborted) return;
+      setProgramPending(result);
+      setCompiledCount((count) => count + 1);
+      setModal('inspect');
     } catch (failure) {
-      setError(reportError(failure));
+      if (!controller.signal.aborted) setError(errorMessage(failure));
+    } finally {
+      setCompiling(false);
+      if (compileRequest.current === controller) compileRequest.current = null;
     }
   }
 
-  async function enableModel() {
-    if (device === 'downloading') return;
+  async function prepare() {
+    if (devicePreparing.current) return;
+    devicePreparing.current = true;
     setError('');
-    setProgress(0);
+    setDownload(0);
     setDevice('downloading');
     try {
-      await prepareDevice(setProgress);
+      await prepareDevice(setDownload);
       setDevice('available');
     } catch (failure) {
-      setDevice(await readDeviceStatus().catch((): DeviceState => 'unavailable'));
-      setError(reportError(failure));
-    }
-  }
-
-  function review() {
-    if (document && selected.length && !packet) {
-      try {
-        setPacket(composePacket(document, selected).text);
-      } catch (failure) {
-        go('review');
-        setError(reportError(failure));
-        return;
-      }
-    }
-    go('review');
-  }
-
-  function changeLine(id: number) {
-    if (!document) return;
-    const next = selected.includes(id) ? selected.filter((line) => line !== id) : [...selected, id];
-    invalidatePacket();
-    setSelected(next);
-    setNotice('');
-    setError('');
-    try {
-      setPacket(next.length ? composePacket(document, next).text : '');
-    } catch (failure) {
-      setPacket('');
-      setError(reportError(failure));
-    }
-  }
-
-  function editPacket(value: string) {
-    invalidatePacket();
-    setManualPacket(true);
-    setPacket(value);
-    setError('');
-    setNotice('');
-  }
-
-  async function performInference(kind: Route) {
-    if (!document || pendingRef.current) return;
-    setError('');
-    setNotice('');
-    const runId = ++request.current;
-    pendingRef.current = true;
-    setPending(kind);
-    let token: ReviewedPacket | null = null;
-    try {
-      let result: AnalysisResult;
-      if (kind === 'private') {
-        result = await analyzePrivate(document);
-      } else {
-        token = approvePacket(packet, { consent, document });
-        approval.current = token;
-        const controller = new AbortController();
-        cloudRequest.current = controller;
-        setConsent(false);
-        result = await analyzeReviewed(token, kind, controller.signal);
-      }
-      if (runId !== request.current) return;
-      const run = { route: kind, result };
-      if (kind === 'private') setPrivateRun(run);
-      else setReviewedRun(run);
-      setActiveRun(run);
-      setHandover(toHandover(run));
-    } catch (failure) {
-      if (runId === request.current) setError(reportError(failure));
+      setDevice(await readDeviceStatus());
+      setError(errorMessage(failure));
     } finally {
-      revokePacket(token);
-      if (approval.current === token) approval.current = null;
-      cloudRequest.current = null;
-      pendingRef.current = false;
-      setPending(null);
+      devicePreparing.current = false;
     }
   }
 
-  function jumpToLine(id: number, run: Run) {
-    if (run.route === 'private') {
-      setEvidenceLine(id);
-      setLineView(true);
-      if (stage !== 'source') go('source');
-    } else {
-      if (stage !== 'review') go('review');
-      setNotice('Compare ' + lineLabel(id) + ' in the reviewed packet.');
+  async function extract() {
+    if (extracting || device !== 'available' || !selected.source.trim()) return;
+    const id = worldId;
+    const source = selected.source;
+    const tick = ++localRequest.current;
+    setExtracting(id);
+    setError('');
+    try {
+      const candidates = await extractProcurementEvidence(makeRawDocument(source));
+      if (tick === localRequest.current) {
+        patchWorld(id, (state) => state.source === source ? { ...state, candidates } : state);
+      }
+    } catch (failure) {
+      if (tick === localRequest.current) setError(errorMessage(failure));
+    } finally {
+      setExtracting(null);
     }
   }
 
-  const ready = device === 'available';
-  const deviceLabel = ready ? 'Local model ready' : device === 'downloadable' ? 'Model download available' :
-    device === 'downloading' ? 'Preparing local model' : device === 'checking' ? 'Checking local model' : 'Local model unavailable';
+  function confirmEvidence() {
+    const candidates = selected.candidates;
+    if (!candidates) return;
+    const next: Facts = {};
+    const refs: WorldState['refs'] = {};
+    for (const name of PRIVATE_FIELDS) {
+      const item = candidates.values[name];
+      if (!item || candidates.conflicts.includes(name)) continue;
+      if (name === 'compliance' && typeof item.value === 'boolean') next.compliance = item.value;
+      if (name !== 'compliance' && typeof item.value === 'number') next[name] = item.value;
+      refs[name] = item;
+    }
+    patchWorld(worldId, (state) => ({ ...state, values: toInput(next), refs, origin: 'nano', candidates: undefined, receipt: candidates }));
+  }
+
+  function editSource(source: string) {
+    localRequest.current++;
+    patchWorld('custom', (state) => ({ ...state, source, values: { ...blankValues }, refs: {}, origin: 'human', candidates: undefined, receipt: undefined }));
+    if (worldId !== 'custom') switchWorld('custom');
+  }
+
+  function editValue(field: PrivateField, text: string) {
+    patchWorld(worldId, (state) => ({
+      ...state,
+      values: { ...state.values, [field]: text },
+      refs: { ...state.refs, [field]: undefined },
+    }));
+  }
+
+  function cite(lineId: number) {
+    setActiveCitation(lineId);
+    setSourceOpen(true);
+  }
+
+  function showModal(kind: 'compile' | 'inspect') {
+    setError('');
+    setApproved(false);
+    setModal(kind);
+  }
+
+  function exportProgram() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(inspectedProgram, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.download = 'axioveil-policy.json';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const { evaluation, counterfactual, assurance } = assessment;
+  const statusText = device === 'available' ? 'Device model ready'
+    : device === 'downloadable' ? 'Model setup available'
+    : device === 'downloading' ? 'Preparing local model'
+    : device === 'checking' ? 'Checking device model'
+    : 'Device model unavailable';
 
   return (
     <>
       <header className="topbar">
         <div className="frame topbar-inner">
-          <a className="brand" href="./" aria-label="Boundary home">
-            <span className="brand-mark"><ScanLine size={20} strokeWidth={2.2} /></span>
-            <span>boundary<span className="brand-period">.</span></span>
+          <a className="brand" href="./" aria-label="AXIOVEIL home">
+            <span className="brand-mark"><Layers3 size={19} strokeWidth={1.8} /></span><span>AXIOVEIL</span>
           </a>
-          <div className="top-status" aria-label="Environment">
-            <span className={online ? 'connected' : 'disconnected'}>
-              {online ? <Wifi size={15} /> : <WifiOff size={15} />}{online ? 'Online' : 'Offline'}
-            </span>
-            <span className="status-divider" />
-            <span><ShieldCheck size={16} /> Private by default</span>
-          </div>
+          <div className="top-status"><span className={'status-dot ' + (online ? 'green' : '')} />{online ? 'Online' : 'Offline'}<i /><Cpu size={14} /> {statusText}</div>
         </div>
       </header>
-
       <main className="frame workspace">
         <section className="intro">
           <div>
-            <p className="overline"><span /> FIELD OPERATIONS</p>
-            <h1>Private handover workspace</h1>
-            <p>Resolve a supplier dispute with line-cited evidence. Choose what leaves this device.</p>
+            <p className="eyebrow">THE CONFIDENTIAL INTELLIGENCE RUNTIME</p>
+            <h1>Intelligence without disclosure<span>.</span></h1>
+            <p>Compile an abstract procurement policy in the cloud. Run it against private evidence and explore what would change the outcome on this device.</p>
           </div>
-          <button className="button secondary sample-button" onClick={openSample}>
-            <FileInput size={17} /> Load sample case <ArrowUpRight size={15} className="sample-arrow" />
-          </button>
+          <div className="intro-icon"><Layers3 size={68} strokeWidth={.75} aria-hidden="true" /></div>
         </section>
 
-        <nav className="steps" aria-label="Workspace stages">
-          {stages.map(({ id, title: label, icon: Icon }, index) => (
-            <button key={id} aria-current={stage === id ? 'step' : undefined} className={stage === id ? 'active' : ''}
-              onClick={() => id === 'review' ? review() : go(id)}>
-              <Icon size={17} /><span>{label}</span>
-              {index < stages.length - 1 && <ChevronRight className="step-arrow" size={15} />}
-            </button>
-          ))}
-        </nav>
+        <div className="boundary-bar" aria-label="Policy and evidence trust boundary">
+          <div><span className="stage-icon cloud-tone"><Cloud size={20} /></span>
+            <div><strong>Axiom compiler</strong><span>{compiled === recordedProgram ? 'Recorded Gemini cloud program' : compiled ? compiled.modelVersion ?? compiled.model : 'Public policy definitions only'}</span></div></div>
+          <GitBranch className="flow-connector" size={18} />
+          <div><span className="stage-icon teal-tone"><Braces size={19} /></span>
+            <div><strong>Validated program</strong><span>{programName(compiled)}</span></div></div>
+          <ArrowRight className="flow-connector" size={18} />
+          <div><span className="stage-icon teal-tone"><LockKeyhole size={18} /></span>
+            <div><strong>Veil runtime</strong><span>Private facts and decisions</span></div></div>
+          <button className="button blue" onClick={() => showModal('compile')}><Cloud size={16} /> {cloudConfig.ready ? 'Compile policy' : 'Review cloud input'} <ArrowRight size={15} /></button>
+        </div>
 
-        {error && <div className="message error" role="alert"><Info size={17} /><span>{error}</span>
-          <button aria-label="Dismiss error" onClick={() => setError('')}>Dismiss</button></div>}
-        {notice && <div className="message" role="status"><Info size={17} />{notice}</div>}
+        {error && !modal && <div className="alert" role="alert"><CircleAlert size={18} /><span>{error}</span>
+          <button aria-label="Dismiss error" onClick={() => setError('')}><X size={16} /></button></div>}
 
-        <div className="work-grid">
-          <section className="panel primary">
-            {stage === 'source' && <>
-              <div className="panel-heading">
-                <span className="section-icon"><FileText size={20} /></span>
-                <div><h2 ref={cardTitle} tabIndex={-1}>Source document</h2><p>Paste a report or import a plain-text file.</p></div>
-                <span className="pill local"><LockKeyhole size={12} /> Device only</span>
-              </div>
-              <div className="editor">
-                <div className="editor-bar">
-                  <span title={title}><span className="file-dot" />{title}</span>
-                  <div className="editor-mode" aria-label="Source view">
-                    <button aria-pressed={!lineView} onClick={() => setLineView(false)}>Edit</button>
-                    <button aria-pressed={lineView} onClick={() => setLineView(true)}>Lines</button>
-                  </div>
-                </div>
-                {lineView && lines.length ? (
-                  <ol className="source-lines" aria-label="Numbered source">
-                    {lines.map(({ id, text }) => <li id={'source-line-' + id} key={id} className={id === evidenceLine ? 'highlight' : ''}>
-                      <span className="line-number">{lineLabel(id)}</span><span>{text || ' '}</span>
-                    </li>)}
-                  </ol>
-                ) : (
-                  <textarea className="source-editor" aria-label="Source report" value={source}
-                    placeholder="Paste the service report, invoice excerpt, or shift notes here…"
-                    maxLength={MAX_SOURCE_CHARS} spellCheck={false} autoComplete="off"
-                    onChange={(event) => replaceSource(event.target.value)} />
-                )}
-              </div>
-              <div className="editor-footer">
-                <span>{sample ? 'Synthetic sample' : (lines.length ? `${lines.length} lines` : 'Plain text')} <span className="muted-dot">·</span> {source.length.toLocaleString()} characters</span>
-                <div className="text-actions">
-                  <input ref={input} type="file" accept=".txt,text/plain" hidden onChange={(event) => {
-                    void importFile(event.target.files?.[0]);
-                    event.target.value = '';
-                  }} />
-                  <button onClick={() => input.current?.click()}><FileInput size={15} /> Import TXT</button>
-                  <button disabled={!source && !remember} onClick={() => {
-                    setRemember(false);
-                    replaceSource('', 'Untitled report');
-                    setLineView(false);
-                  }}><Trash2 size={15} /> Clear</button>
-                </div>
-              </div>
-              {sourceIssue && <p className="field-alert">{sourceIssue}</p>}
-              <label className="check-label draft-save">
-                <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
-                <span>Keep source on this browser <small>Unencrypted local storage.</small></span>
-              </label>
-              <div className="actions-bar">
-                <button className="button primary-button" disabled={!document || !!pending || !ready} onClick={() => void performInference('private')}>
-                  <Cpu size={18} /> {pending === 'private' ? 'Analyzing on device…' : 'Analyze privately'}
-                </button>
-                <button className="button secondary" disabled={!document} onClick={review}>Review cloud packet <ArrowRight size={16} /></button>
-              </div>
-            </>}
+        <section className="world-picker" aria-label="Choose a private scenario">
+          <div><h2>Private decision worlds</h2><p>Switch scenarios and keep the same program.</p></div>
+          <div className="tabs">
+            {WORLDS.map((world) => <button key={world.id} aria-pressed={worldId === world.id} onClick={() => switchWorld(world.id)}>
+              <span>{world.short}</span>{world.name}
+            </button>)}
+            <button aria-pressed={worldId === 'custom'} onClick={() => switchWorld('custom')}><FileInput size={14} /> Own report</button>
+          </div>
+        </section>
 
-            {stage === 'review' && <>
-              <div className="panel-heading">
-                <span className="section-icon cloud-icon"><ShieldCheck size={21} /></span>
-                <div><h2 ref={cardTitle} tabIndex={-1}>Review outgoing packet</h2><p>Choose the evidence the model needs.</p></div>
-                <span className="pill cloud"><Cloud size={13} /> Cloud capable</span>
-              </div>
-              {document ? <>
-                <fieldset className="line-picker" disabled={manualPacket}>
-                  <legend>Include source lines <small>{selected.length} selected</small></legend>
-                  <div className="line-options">
-                    {lines.filter(({ text }) => text.trim()).map(({ id, text }) => (
-                      <label className="line-option" key={id}>
-                        <input type="checkbox" checked={selected.includes(id)} onChange={() => changeLine(id)} />
-                        <span className="line-number">{lineLabel(id)}</span><span>{text}</span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <div className="packet-heading">
-                  <label className="packet-label" htmlFor="packet">Outgoing evidence <small>{packet.length}/{MAX_PACKET_CHARS}</small></label>
-                  {manualPacket && <button className="packet-reset" onClick={() => {
-                    invalidatePacket();
-                    setPacket(selected.length ? composePacket(document, selected).text : '');
-                    setManualPacket(false);
-                    setNotice('Packet rebuilt from selected source lines. Review it before approving.');
-                  }}><RotateCcw size={13} /> Restore selected excerpts</button>}
-                </div>
-                <textarea id="packet" className="packet-editor" aria-label="Outgoing evidence" value={packet}
-                  maxLength={MAX_PACKET_CHARS} spellCheck={false} autoComplete="off"
-                  placeholder="Select source lines or enter the minimum shareable context."
-                  onChange={(event) => editPacket(event.target.value)} />
-                <p className="packet-help">{automaticChanges > 0 ? `${automaticChanges} common identifiers replaced. ` : ''}
-                  {residual > 0 ? `${residual} possible identifiers remain. ` : ''}
-                  Check for names, locations, and other sensitive details. Share only information you have permission to send.</p>
-                <fieldset className="route-picker">
-                  <legend>Inference route</legend>
-                  <label><input type="radio" name="route" checked={route === 'deep'} disabled={!!pending} onChange={() => { setRoute('deep'); setConsent(false); }} />
-                    <Cloud size={18} /><span><strong>Deep cloud</strong><small>Build a follow-up and escalation plan.</small></span></label>
-                  <label><input type="radio" name="route" checked={route === 'hybrid'} disabled={!!pending} onChange={() => { setRoute('hybrid'); setConsent(false); }} />
-                    <GitBranch size={18} /><span><strong>Prefer device</strong><small>Use cloud when the local model is unavailable.</small></span></label>
-                </fieldset>
-                <details className="prompt-details">
-                  <summary>Inspect exact inference prompt</summary>
-                  <pre>{reviewedPrompt(packet, route)}</pre>
-                </details>
-                <label className="check-label consent">
-                  <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={!packet.trim() || !!pending} />
-                  <span>I reviewed this packet and approve sending this exact text to Google if this route uses the cloud.</span>
-                </label>
-                {!cloudConfig.ready && <p className="field-alert">Cloud access requires a configured Firebase project with App Check.</p>}
-                {!online && <p className="field-alert">Cloud needs a network connection. A ready device can still run Prefer device.</p>}
-                <div className="actions-bar">
-                  <button className="button cloud-button" disabled={!consent || !packet.trim() || !!pending || !cloudConfig.ready || (route === 'deep' && !online)}
-                    onClick={() => void performInference(route)}>{route === 'deep' ? <Cloud size={17} /> : <GitBranch size={17} />}
-                    {pending === route ? 'Running approved packet…' : route === 'deep' ? 'Run approved packet' : 'Run with fallback'} </button>
-                  <button className="button subtle" onClick={() => go('source')}><ArrowLeft size={16} /> Back to source</button>
-                </div>
-              </> : <Empty icon={<FileText size={25} />} title="Add a source document">
-                Load a report first to select and review evidence.
-                <button className="button secondary" onClick={() => go('source')}>Open source <ArrowRight size={16} /></button>
-              </Empty>}
-            </>}
+        <div className="decision-grid">
+          <section className="panel evidence-panel">
+            <div className="panel-header">
+              <div><h2>Private evidence</h2><p>{worldId === 'custom' ? 'Enter a report or review fields directly' : WORLDS.find((world) => world.id === worldId)?.title}</p></div>
+              <span className="tag green-tag"><LockKeyhole size={12} /> On device</span>
+            </div>
+            <div className="source-status">
+              <div><FileInput size={17} /><span>{selected.origin === 'fixture' ? 'Synthetic report · pre-entered facts'
+                : selected.origin === 'nano' ? 'Reviewed Nano extraction · uncited edits are manual' : 'Manual evidence'}</span></div>
+              <button className="text-button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>Source <ChevronDown size={15} /></button>
+            </div>
+            {(sourceOpen || worldId === 'custom') && <div className="source-body">
+              {worldId === 'custom' ? <>
+                <textarea aria-label="Private procurement report" maxLength={MAX_SOURCE_CHARS} placeholder="Paste the private procurement report…" value={selected.source}
+                  onChange={(event) => editSource(event.target.value)} spellCheck={false} autoComplete="off" />
+                <input type="file" accept=".txt,text/plain" hidden ref={importRef} onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (!file) return;
+                  if (!file.name.toLowerCase().endsWith('.txt') || file.size > MAX_SOURCE_CHARS * 4) {
+                    setError('Choose a plain-text file within the source size limit.');
+                    return;
+                  }
+                  try {
+                    const source = await file.text();
+                    makeRawDocument(source);
+                    editSource(source);
+                  } catch (failure) { setError(errorMessage(failure)); }
+                }} />
+                <button className="text-button" onClick={() => importRef.current?.click()}>Import TXT</button>
+                {activeCitation !== null && selected.source.split(/\r\n?|\n/)[activeCitation - 1] && <p id={'evidence-' + activeCitation} className="cited-quote">
+                  <span>{lineLabel(activeCitation)}</span>{selected.source.split(/\r\n?|\n/)[activeCitation - 1]}
+                </p>}
+              </> : <ol className="source-lines">
+                {selected.source.split('\n').map((line, index) => <li key={index} id={'evidence-' + (index + 1)} className={activeCitation === index + 1 ? 'highlight' : ''}>
+                  <span>{lineLabel(index + 1)}</span>{line}
+                </li>)}
+              </ol>}
+            </div>}
 
-            {stage === 'handover' && <>
-              <div className="panel-heading">
-                <span className="section-icon"><ListChecks size={21} /></span>
-                <div><h2 ref={cardTitle} tabIndex={-1}>Handover draft</h2><p>Verify the evidence and assign the next action.</p></div>
-              </div>
-              {activeRun ? <>
-                <textarea className="handover-editor" aria-label="Editable handover draft" value={handover} onChange={(event) => setHandover(event.target.value)} />
-                <div className="actions-bar">
-                  <button className="button primary-button" disabled={!handover.trim()} onClick={() => saveFile(handover)}><ArrowDownToLine size={17} /> Export Markdown</button>
-                  <button className="button subtle" onClick={() => setHandover(toHandover(activeRun))}><RotateCcw size={17} /> Restore generated draft</button>
-                </div>
-              </> : <Empty icon={<ListChecks size={27} />} title="No handover drafted">
-                Run private analysis or a reviewed packet to create an editable handover.
-                <button className="button secondary" onClick={() => go('source')}>Open source <ArrowRight size={16} /></button>
-              </Empty>}
-            </>}
+            <div className="fact-fields">
+              {PRIVATE_FIELDS.map((field) => {
+                const ref = selected.refs[field];
+                const unsupported = selected.values[field] !== '' && facts[field] === undefined;
+                const suffix = field === 'price' || field === 'budget' ? 'EUR' : '/ 100';
+                return <div className="fact-row" key={field}>
+                  <div><label htmlFor={'fact-' + field}>{FIELD_LABELS[field]}</label>
+                    {ref ? <button className="citation" title={ref.quote} onClick={() => cite(ref.lineId)}>{lineLabel(ref.lineId)}</button>
+                      : <small>{selected.values[field] === '' ? 'Missing' : 'Manual'}</small>}</div>
+                  {field === 'compliance'
+                    ? <select id={'fact-' + field} value={selected.values[field]} onChange={(event) => editValue(field, event.target.value)}>
+                      <option value="">Unknown</option><option value="yes">Verified</option><option value="no">Failed</option>
+                    </select>
+                    : <span className={'fact-input' + (unsupported ? ' invalid' : '')}>
+                      <input id={'fact-' + field} aria-invalid={unsupported} type="text" inputMode="decimal" value={selected.values[field]} maxLength={14}
+                        placeholder="Unknown" onChange={(event) => editValue(field, event.target.value)} /><span>{suffix}</span>
+                    </span>}
+                </div>;
+              })}
+            </div>
+            {selected.candidates && <div className="review-evidence">
+              <h3>Review Nano’s evidence</h3>
+              {PRIVATE_FIELDS.map((field) => {
+                const candidate = selected.candidates?.values[field];
+                const conflict = selected.candidates?.conflicts.includes(field);
+                return <div className="candidate" key={field}><strong>{FIELD_LABELS[field]}</strong>
+                  <span>{!candidate || conflict ? conflict ? 'Conflicting evidence' : 'No verified quote' : formatFact(field, candidate.value)}</span>
+                  {candidate && !conflict && <button title={candidate.quote} className="citation"
+                    onClick={() => cite(candidate.lineId)}>{lineLabel(candidate.lineId)}</button>}
+                </div>;
+              })}
+              <button className="button teal" onClick={confirmEvidence}><Check size={16} /> Use reviewed evidence</button>
+            </div>}
+            <div className="evidence-actions">
+              <button className="button teal" disabled={extracting !== null || !selected.source.trim() || device !== 'available'} onClick={() => void extract()}>
+                <Cpu size={17} /> {extracting === worldId ? 'Extracting evidence…' : 'Extract with Nano'}
+              </button>
+              {device === 'downloadable' && <button className="button neutral" onClick={() => void prepare()}><ArrowDownToLine size={16} /> Prepare local model</button>}
+              {device === 'downloading' && <span className="inline-status">Chrome model download {download > 0 ? Math.round(download * 100) + '%' : 'queued'}</span>}
+              {(device === 'unavailable' || device === 'downloading') && <details className="runtime-help">
+                <summary>Device setup</summary><p>Use eligible desktop Chrome. Enable Gemma 4 for Built-in AI and Prompt API multimodal input in <code>chrome://flags</code>. Check progress and disk requirements in <code>chrome://on-device-internals</code>.</p>
+              </details>}
+              {evidenceReceipt && <span className="inline-status"><Fingerprint size={13} /> On device · {(evidenceReceipt.elapsedMs / 1000).toFixed(1)} s</span>}
+            </div>
           </section>
 
-          <aside className="right-stack">
-            <section className="panel output">
-              <div className="panel-heading">
-                <span className="section-icon"><ListChecks size={20} /></span>
-                <div><h2>{stage === 'review' ? 'Resolution plan' : 'Decision brief'}</h2>
-                  <p>{stage === 'review' ? 'Cloud-capable analysis of approved evidence' : 'Charge disposition, evidence and next steps'}</p></div>
-              </div>
-              {report ? <Results run={report} onEvidence={jumpToLine} onHandover={() => {
-                if (activeRun !== report) {
-                  setActiveRun(report);
-                  setHandover(toHandover(report));
-                }
-                go('handover');
-              }} stage={stage} /> : (
-                <Empty icon={stage === 'review' ? <Cloud size={27} /> : <ScanLine size={27} />}
-                  title={pending ? 'Reading the evidence…' : 'No analysis yet'}>
-                  {stage === 'review' ? 'Run an approved packet to get a resolution plan with evidence references.' :
-                    'Run private analysis to see what the source supports and what still needs checking.'}
-                </Empty>
-              )}
-            </section>
+          <section className="panel outcome-panel">
+            <div className="panel-header">
+              <div><h2>Decision and assurance</h2><p>Evaluated locally against the active program</p></div>
+              <button className="text-button program-button" onClick={() => showModal('inspect')}><Braces size={16} /> Inspect program</button>
+            </div>
+            <div className={'verdict ' + evaluation.outcome} aria-live="polite">
+              <div><span className="status-dot" /><span>POLICY OUTCOME</span></div>
+              <h3>{outcomeLabels[evaluation.outcome]}</h3><p>{evaluation.reason}</p>
+            </div>
 
-            <section className="panel device-panel">
-              <div className="device-header">
-                <span className="section-icon small-icon"><Cpu size={19} /></span>
-                <div><h2>Inference runtime</h2><p>Firebase AI Logic · Desktop Chrome</p></div>
+            <div className="reasoning">
+              <div className="reasoning-title"><GitBranch size={17} /><h3>What would change it?</h3>
+                {counterfactual.status === 'exact' && <span className="tag green-tag">Exact</span>}</div>
+              {counterfactual.changes.length > 0 ? <ul className="changes">
+                {counterfactual.changes.map(({ field, from, to, delta }) => <li key={field}>
+                  <div><strong>{FIELD_LABELS[field]}</strong><span>{formatFact(field, from)} <ArrowRight size={12} /> {formatFact(field, to)}</span></div>
+                  <span className="delta">{field === 'price' ? formatMoney.format(Math.abs(delta) / 100) : Math.abs(delta) + ' points'} lower</span>
+                </li>)}
+              </ul> : <p>{counterfactual.reason}</p>}
+              {counterfactual.changes.length > 1 && <p className="joint-change">Both changes are required for this outcome.</p>}
+            </div>
+
+            <div className="reasoning assurance">
+              <div className="reasoning-title"><Activity size={17} /><h3>Risk uncertainty</h3>
+                <span className={'tag ' + (assurance.status === 'stable' ? 'green-tag' : 'yellow-tag')}>{assurance.status === 'stable' ? 'Stable' : assurance.status === 'sensitive' ? 'Sensitive' : 'Unknown'}</span>
               </div>
-              <div className="runtime-status"><span className={`indicator ${ready ? 'ready' : ''}`} />{deviceLabel}</div>
-              {device === 'downloading' && <>
-                <progress max={1} value={progress > 0 ? progress : undefined} aria-label="Local model download" />
-                <p className="runtime-help">Chrome manages the download. For stalled downloads, check <code>chrome://on-device-internals</code>.</p>
-              </>}
-              {device === 'downloadable' && <button className="button secondary device-button" onClick={() => void enableModel()}>
-                <ArrowDownToLine size={16} /> Prepare local model
-              </button>}
-              {device === 'unavailable' && <div className="runtime-help">
-                Chrome needs an eligible desktop and model availability. <button onClick={() => {
-                  setDevice('checking');
-                  void readDeviceStatus().then(setDevice).catch(() => setDevice('unavailable'));
-                }}>Check again</button>
-              </div>}
-              <div className="runtime-cloud"><Cloud size={15} />{cloudConfig.ready ? cloudConfig.model + ' · configured' : 'Cloud configuration needed'}</div>
-            </section>
-          </aside>
+              <label htmlFor="risk-band">Risk range <strong>± {selected.riskBand} points</strong></label>
+              <input id="risk-band" type="range" min="0" max="20" step="1" value={selected.riskBand}
+                onChange={(event) => patchWorld(worldId, (world) => ({ ...world, riskBand: Number(event.target.value) }))} />
+              <p>{assurance.alternatives.length > 0 ? 'Possible outcomes in range: ' + [assurance.current, ...assurance.alternatives].map((outcome) => outcomeLabels[outcome]).join(', ') + '.' : assurance.reason}</p>
+              {assurance.boundaries.length > 0 && <p className="joint-change">
+                Outcome changes at {assurance.boundaries.map(({ field, value }) => formatFact(field, value)).join(', ')}.
+              </p>}
+            </div>
+            <details className="rule-trace">
+              <summary><BookOpen size={16} /> Inspect evaluated rules</summary>
+              {evaluation.trace.length ? <ol>{evaluation.trace.map((rule) => <li key={rule.id}><span className={'trace-state ' + (rule.matched ? 'matched' : '')}>
+                {rule.applied ? 'Applied' : rule.matched ? 'Also matched' : 'Skipped'}</span><span><strong>{rule.explanation}</strong>
+                <small>{formatFact(rule.left.slot, rule.left.value)} {operations[rule.op]} {formatFact(rule.left.slot, rule.right.value)}</small></span></li>)}</ol> :
+                <p>{evaluation.missing.length ? 'Missing fields: ' + evaluation.missing.map((field) => FIELD_LABELS[field]).join(', ') : evaluation.reason}</p>}
+            </details>
+          </section>
         </div>
 
         <footer className="footnote">
-          <span><Fingerprint size={17} /> Source analysis stays on this device. Packet approval is required for cloud-capable runs.</span>
-          <span>BOUNDARY <span className="muted-dot">/</span> CHROME WORKSPACE</span>
+          <span><ShieldCheck size={16} /> {compiled === recordedProgram ? 'Recorded Gemini program · No live cloud calls in this build' : compiledCount ? compiledCount + ' validated cloud ' + (compiledCount === 1 ? 'program' : 'programs') + ' this session' : 'Example policy is prewritten'} · Private scenarios stay in this tab.</span>
+          <span>Firebase AI Logic <i /> Desktop Chrome</span>
         </footer>
       </main>
+
+      <dialog ref={modalRef} className="dialog" onCancel={closeDialog} aria-labelledby="dialog-title">
+        <div className="dialog-top">
+          <span className={'stage-icon ' + (modal === 'compile' ? 'cloud-tone' : 'teal-tone')}>{modal === 'compile' ? <Cloud size={20} /> : <Braces size={20} />}</span>
+          <div><h2 id="dialog-title">{modal === 'compile' ? 'Review the cloud request' : 'Validated decision program'}</h2>
+            <p>{modal === 'compile' ? 'A live compile sends only the public policy instruction.' : inspected === recordedProgram
+              ? 'Recorded Gemini response, revalidated in this browser.'
+              : inspected ? 'Returned by Firebase AI Logic and validated locally.' : 'Prewritten example for exploring the private runtime.'}</p></div>
+          <button className="icon-button" aria-label="Close" onClick={closeDialog}><X size={19} /></button>
+        </div>
+        {modal === 'compile' ? <>
+          {cloudConfig.ready && <label className="objective-picker">Public objective
+            <select value={objective} disabled={compiling} onChange={(event) => {
+              setObjective(event.target.value === 'risk-buffer' ? 'risk-buffer' : 'standard');
+              setApproved(false);
+            }}>
+              <option value="standard">Budget and risk limits</option>
+              <option value="risk-buffer">Review within five points of the risk limit</option>
+            </select>
+          </label>}
+          <pre aria-label="Exact compiler prompt">{compilePrompt(objective)}</pre>
+          <label className="consent"><input type="checkbox" checked={approved} disabled={compiling} onChange={(event) => setApproved(event.target.checked)} />
+            <span>I approve sending the displayed public policy instruction to Firebase AI Logic.</span></label>
+          {!cloudConfig.ready && <p className="field-notice">This hosted build uses the recorded program. Live compilation requires a configured developer build and Firebase App Check.</p>}
+          {!online && <p className="field-notice">Connect to the internet to compile a fresh policy.</p>}
+          {error && <p className="field-notice" role="alert">{error}</p>}
+          <div className="dialog-actions">
+            <button className="button blue" disabled={!approved || compiling || !cloudConfig.ready || !online} onClick={() => void runCompiler()}><Play size={15} />{compiling ? 'Compiling…' : 'Compile with Gemini'}</button>
+            <button className="button neutral" onClick={() => setModal('inspect')}>View active program</button>
+          </div>
+        </> : <>
+          {inspected && <div className="model-receipt"><span>Cloud · {inspected.modelVersion ?? inspected.model}</span>
+            <span>{(inspected.elapsedMs / 1000).toFixed(1)} s</span><span>{inspected.promptBytes} prompt bytes</span><span>{programName(inspected)}</span></div>}
+          <pre aria-label="Active program JSON">{JSON.stringify(inspectedProgram, null, 2)}</pre>
+          <div className="dialog-actions">
+            {programPending ? <button className="button teal" onClick={() => {
+              setCompiled(programPending);
+              closeDialog();
+            }}><Check size={16} /> Use validated program</button> :
+              <button className="button teal" onClick={closeDialog}><Check size={16} /> Return to worlds</button>}
+            <button className="button neutral" onClick={exportProgram}><ArrowDownToLine size={16} /> Export program</button>
+          </div>
+        </>}
+      </dialog>
     </>
-  );
-}
-
-function Empty({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <div className="empty">
-      <span className="empty-icon">{icon}</span>
-      <strong>{title}</strong>
-      <div className="empty-description">{children}</div>
-    </div>
-  );
-}
-
-function Results({ run, onEvidence, onHandover, stage }: {
-  run: Run;
-  onEvidence: (id: number, run: Run) => void;
-  onHandover: () => void;
-  stage: Stage;
-}) {
-  const result = run.result;
-  const status = result.decision?.status;
-  function citations(ids: number[]) {
-    if (!ids.length) return <span className="inferred">Inference</span>;
-    return <span className="citations">{ids.map((id) =>
-      <button type="button" key={id} title={'Open ' + lineLabel(id)} onClick={() => onEvidence(id, run)}>{lineLabel(id)}</button>
-    )}</span>;
-  }
-  return (
-    <div className="results">
-      {result.decision && <div className={`decision ${status ?? ''}`}>
-        <div><span className="decision-dot" />{status === 'hold' ? 'Hold charge' : status === 'verify' ? 'Verify evidence' :
-          status === 'ready' ? 'Ready for human review' : 'Needs a decision'}</div>
-        <p>{result.decision.text} {citations(result.decision.lines)}</p>
-      </div>}
-      <p className="result-summary">{result.summary}</p>
-      {([
-        ['Evidence', result.facts],
-        ['Open questions', result.questions],
-        ['Next actions', result.actions],
-      ] as const).map(([label, items]) => items.length > 0 &&
-        <section className="result-section" key={label}>
-          <h3>{label}</h3>
-          <ul>{items.map(({ text, lines }, index) => <li key={index}>{text} {citations(lines)}</li>)}</ul>
-        </section>)}
-      <div className="receipt">
-        <div><span><Fingerprint size={15} /> Inference receipt</span>
-          <span className={`pill ${result.source === 'cloud' ? 'cloud' : 'local'}`}>
-            {result.source === 'device' ? <Cpu size={12} /> : result.source === 'cloud' ? <Cloud size={12} /> : <Info size={12} />}
-            {sourceLabel(result.source)}
-          </span></div>
-        <dl><div><dt>Route</dt><dd>{run.route === 'private' ? 'Device only' : run.route === 'deep' ? 'Cloud only' : 'Prefer device'}</dd></div>
-          <div><dt>Model</dt><dd>{result.modelVersion || result.model}</dd></div>
-          <div><dt>Elapsed</dt><dd>{(result.elapsedMs / 1000).toFixed(1)} s</dd></div>
-          <div><dt>Request</dt><dd title={result.requestId}>{result.requestId.slice(0, 8)}</dd></div></dl>
-      </div>
-      {stage !== 'handover' && <button className="button secondary handover-button" onClick={onHandover}><Check size={16} /> Open handover draft <ArrowRight size={16} /></button>}
-    </div>
   );
 }
