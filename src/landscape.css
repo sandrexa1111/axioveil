@@ -1,0 +1,149 @@
+.landscape {
+  --plot-ink: #101820;
+  --plot-text: #eee9df;
+  --plot-muted: #a7b3b0;
+  --plot-rule: #35434a;
+  --plot-accent: #a8e1c0;
+  --plot-reject: #73363a;
+  --plot-review: #735a36;
+  --plot-approve: #286048;
+  background: var(--plot-ink);
+  color: var(--plot-text);
+  border: 1px solid var(--plot-rule);
+  border-radius: 12px;
+  min-width: 0;
+  padding: clamp(14px, 2.8vw, 26px);
+}
+
+.landscape__header,
+.landscape__legend,
+.landscape__readings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.landscape__header {
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.landscape__header h2 {
+  margin: 0;
+  font-size: clamp(1.05rem, 3vw, 1.5rem);
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+
+.landscape__header p,
+.landscape__instruction,
+.landscape__boundary-note {
+  color: var(--plot-muted);
+  font-size: .79rem;
+  line-height: 1.55;
+  margin: 4px 0 0;
+}
+
+.landscape__badge {
+  border: 1px solid var(--plot-rule);
+  border-radius: 5px;
+  color: var(--plot-muted);
+  padding: 4px 7px;
+  font: 600 .68rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.landscape__badge--exact {
+  color: var(--plot-accent);
+  background: #193329;
+  border-color: #3a6554;
+}
+
+.landscape__legend {
+  color: var(--plot-text);
+  margin: 14px 0 10px;
+  font-size: .73rem;
+  line-height: 1.3;
+}
+
+.landscape__legend > span,
+.landscape__readings > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.landscape__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+.landscape__swatch--approve { color: #8ed3ad; background: var(--plot-approve); }
+.landscape__swatch--review { color: #e8c18e; background: repeating-linear-gradient(130deg, #705636, #705636 2px, #b99560 2px, #b99560 3px); }
+.landscape__swatch--reject { color: #f0a3a2; background: var(--plot-reject); }
+.landscape__swatch--unknown { color: #a7b3b0; background: repeating-linear-gradient(130deg, #263039, #263039 2px, #53616a 2px, #53616a 3px); }
+
+.landscape__canvas { min-width: 0; }
+.landscape__risk-label {
+  color: var(--plot-muted);
+  display: block;
+  font-size: .7rem;
+  line-height: 1.3;
+}
+
+.landscape__plot {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  border-radius: 3px;
+}
+
+.landscape__plot--interactive { cursor: crosshair; }
+.landscape__plot:focus-visible { outline: 2px solid var(--plot-accent); outline-offset: 3px; }
+.landscape__plot-base { fill: #202a32; }
+.landscape__region--approve { fill: var(--plot-approve); }
+.landscape__region--review { fill: var(--plot-review); }
+.landscape__region--reject { fill: var(--plot-reject); }
+.landscape__hatch { stroke: #fce7bf; opacity: .14; stroke-width: 1; }
+.landscape__unknown-hatch { stroke: #68787d; opacity: .28; stroke-width: 1; }
+.landscape__grid { stroke: #ebe9e2; stroke-width: 1; opacity: .18; }
+.landscape__border { fill: none; stroke: #c1cac7; stroke-width: 1; opacity: .65; }
+.landscape__threshold { stroke: #ffedd8; stroke-width: 1; stroke-dasharray: 4 4; opacity: .88; }
+.landscape__tick { fill: var(--plot-muted); font: 500 11px/1 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.landscape__axis-title { fill: var(--plot-text); font-size: 11px; font-weight: 600; }
+.landscape__unknown-label { fill: var(--plot-text); font-size: 13px; font-weight: 600; }
+.landscape__uncertainty { fill: none; stroke: #f4e3b2; stroke-width: 2; }
+.landscape__movement { stroke: #c9fad8; stroke-width: 2; stroke-dasharray: 4 4; }
+.landscape__arrow { fill: #c9fad8; }
+.landscape__target { fill: #c9fad8; stroke: #172f25; stroke-width: 1.5; }
+.landscape__active { fill: #141d23; stroke: #fff3e1; stroke-width: 2; }
+.landscape__active-center { fill: #fff3e1; }
+
+.landscape__readings {
+  padding-top: 12px;
+  border-top: 1px solid var(--plot-rule);
+  margin-top: 12px;
+  color: var(--plot-muted);
+  font-size: .76rem;
+  line-height: 1.35;
+}
+
+.landscape__readings strong,
+.landscape__boundary-note strong { color: var(--plot-text); }
+.landscape__readings i { width: 8px; height: 8px; display: inline-block; flex: 0 0 8px; }
+.landscape__current-icon { border: 1px solid #fff3e1; border-radius: 50%; }
+.landscape__target-icon { background: #c9fad8; transform: rotate(45deg); }
+.landscape__band-icon { border-top: 1px solid #f4e3b2; border-bottom: 1px solid #f4e3b2; }
+.landscape__boundary-note { margin-top: 8px; }
+.landscape__instruction { font-size: .71rem; }
+
+@media (max-width: 500px) {
+  .landscape__legend, .landscape__readings { gap: 8px 11px; }
+  .landscape__unknown-label { font-size: 12px; }
+}

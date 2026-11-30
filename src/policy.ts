@@ -21,7 +21,7 @@ export type PolicyRule = Readonly<{
   explanation: string;
 }>;
 export type Policy = Readonly<{ version: 1; rules: readonly PolicyRule[]; fallback: Outcome }>;
-type Interval = Readonly<{ min: number; max: number }>;
+export type Interval = Readonly<{ min: number; max: number }>;
 export type Ranges = Partial<Record<NegotiableField, Interval>>;
 
 type Trace = Readonly<{
@@ -62,6 +62,16 @@ export type Assurance = Readonly<{
   boundaries: readonly Readonly<{ field: NegotiableField; value: number }>[];
   evaluatedRegions: number;
   reason: string;
+}>;
+export type PolicyLandscape = Readonly<{
+  status: 'exact' | 'unknown';
+  reason: string;
+  current: Outcome;
+  prices: readonly Interval[];
+  risks: readonly Interval[];
+  cells: readonly (readonly Outcome[])[];
+  boundaries: readonly Readonly<{ field: NegotiableField; value: number }>[];
+  evaluatedRegions: number;
 }>;
 
 const operators: readonly Operator[] = ['gt', 'gte', 'lt', 'lte', 'eq', 'ne'];
@@ -467,4 +477,32 @@ export function analyzeAssurance(input: Policy, facts: Facts, ranges: Ranges = {
     reason: alternatives.length ? 'Verify the facts that can cross an outcome boundary and route this case for human review.'
       : 'The decision is the same in every integer region of the stated uncertainty ranges.',
   };
+}
+
+export function mapPolicyLandscape(input: Policy, facts: Facts, ranges: Required<Ranges>): PolicyLandscape {
+  const policy = validatePolicy(input);
+  const evaluation = evaluatePolicy(policy, facts);
+  const empty = { current: evaluation.outcome, prices: [], risks: [], cells: [], boundaries: [], evaluatedRegions: 0 };
+  const { price, risk } = ranges;
+  const legal = (field: NegotiableField, interval: Interval) => {
+    const domain = FIELDS[field];
+    return validInteger(interval.min, domain.min, domain.max) && validInteger(interval.max, interval.min, domain.max);
+  };
+  if (!legal('price', price) || !legal('risk', risk)) {
+    return { ...empty, status: 'unknown', reason: 'Choose valid integer ranges for the decision landscape.' };
+  }
+  if (evaluation.appliedRule === 'mandatory-compliance') {
+    return { ...empty, status: 'exact', reason: 'The immutable compliance gate rejects this whole range.',
+      prices: [price], risks: [risk], cells: [['reject']], evaluatedRegions: 1 };
+  }
+  // The axes supply price and risk. Only the private anchors are needed to draw the regions.
+  const anchors = knownFacts(facts);
+  if (anchors.missing.some((field) => field !== 'price' && field !== 'risk')) {
+    return { ...empty, status: 'unknown', reason: 'Confirm the private budget, risk ceiling, and compliance before mapping policy outcomes.' };
+  }
+  const values = { ...anchors.values, price: price.min, risk: risk.min } as CompleteFacts;
+  const regions = grid(policy, values, price, risk);
+  const { boundaries } = changingBoundaries(regions.prices, regions.risks, regions.cells);
+  return { ...regions, boundaries, status: 'exact', current: evaluation.outcome,
+    reason: 'Every price and risk in the displayed integer ranges has the marked outcome.' };
 }

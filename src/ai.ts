@@ -366,7 +366,12 @@ export function compilePrompt(objective: CompilerObjective = 'standard'): string
   ].join('\n');
 }
 
-export async function compileProcurementProgram(approved: boolean, signal?: AbortSignal, objective: CompilerObjective = 'standard'): Promise<CompiledProgramResult> {
+export async function compileProcurementProgram(
+  approved: boolean,
+  signal?: AbortSignal,
+  objective: CompilerObjective = 'standard',
+  onGeneration?: () => void,
+): Promise<CompiledProgramResult> {
   if (approved !== true) throw new Error('Approve the public compile prompt to make a Firebase cloud request.');
   signal?.throwIfAborted();
   const prompt = compilePrompt(objective);
@@ -378,6 +383,7 @@ export async function compileProcurementProgram(approved: boolean, signal?: Abor
   signal?.throwIfAborted();
   // This compiler accepts no text argument. Its only model input is the fixed, inspectable public objective.
   const started = performance.now();
+  onGeneration?.();
   const { response } = await cloud.generateContent(prompt, { signal });
   signal?.throwIfAborted();
   if (response.inferenceSource !== InferenceSource.IN_CLOUD) throw new Error('Firebase did not confirm cloud compilation.');

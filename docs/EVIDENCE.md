@@ -32,3 +32,11 @@ Cloud-only sent 1,277 UTF-8 bytes of synthetic report text in 5,962 total SDK re
 2. Open the app in eligible desktop Chrome. Use `chrome://on-device-internals` to check the model component and Prompt API readiness. Run a fresh report with **Extract with Nano**, verify the source-line evidence, and repeat with a different report while Chrome DevTools is set to Offline.
 3. For live cloud compilation, configure the loopback developer build using the [README](../README.md). Open the Network panel, put a unique synthetic canary in **Own report**, inspect and approve the exact public compiler prompt, then run **Compile with Gemini**. Filter for `generateContent` and check the request body. Switch worlds and edit a private variable with the same program active. Confirm that no second generation request occurs.
 4. The model comparator in [liveModelBenchmark.ts](../tests/liveModelBenchmark.ts) is developer-build-only. It takes no arbitrary report parameter and uses checked-in synthetic cases. In DevTools on the configured loopback app, run `await (await import('/tests/liveModelBenchmark.ts')).runSyntheticModelBenchmark(true, 5)` if your approved provider permits sending those synthetic fixtures. Both direct model baselines are separate from the production application.
+
+## Observatory release
+
+The Decision Landscape uses the same validated policy and exact integer partitions as the counterfactual and assurance routines. The plot holds budget, risk cap and mandatory compliance fixed. Each shaded rectangle is classified by the runtime. An absent fixed input produces an unknown plot. A failed mandatory compliance gate covers the usable price and risk range with rejection.
+
+The 56-test suite includes three new independent checks for exact boundaries, missing or failed compliance evidence, and agreement with runtime classifications. For the shipped synthetic original offer, the initiating values are €48,700 and risk 72. The nearest point that meets policy under the configured lexicographic objective is €45,000 and risk 65. At the revised offer, risk 61 is within policy and risk 66 triggers review.
+
+The recorded cloud policy and the earlier filmed live cloud response came from separate developer requests for the same public objective. The redesign does not replace the recorded artifact or mislabel the hosted path as live compilation.

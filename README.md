@@ -8,6 +8,12 @@ Compile a procurement policy with cloud Gemini. Apply the validated program to c
 
 [Open the hosted demo](https://axioveil-hybrid-2026.web.app) · [Reproduce the evidence](docs/EVIDENCE.md)
 
+## Guided demo
+
+The hosted app opens on the decision. Compare the revised offer, then move the price and risk marker in the Decision Landscape using the pointer or arrow keys. The exact regions follow the active policy. Source inputs, rule evidence, receipt export, the public compiler request and verification are available below the guided comparison.
+
+[Competition eligibility and release checks](docs/ELIGIBILITY.md)
+
 ## The procurement case
 
 The public task defines what to check, such as price, supplier risk, and a mandatory compliance record. The private documents hold the actual quote, internal budget, risk estimate, and records for each proposal. A cloud-generated program describes the decision rules over named fields. A local model interprets the documents and the deterministic browser runtime applies the rules to their values.
