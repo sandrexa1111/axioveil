@@ -69,6 +69,9 @@ h1, h2, h3, p { margin: 0; }
 .decision-panel.review { --decision: var(--gold); }
 .decision-head { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 5px; }
 .decision-head .overline { color: var(--decision); }
+.decision-head .what-if-label { color: #a4d5fb; }
+.original-values { color: var(--muted); font-size: 11px; line-height: 1.5; margin-top: 8px; }
+.original-values strong { color: var(--ink); }
 .case-label { color: var(--muted); font: 650 11px/1.3 var(--mono); }
 .decision-verdict { margin-top: 12px; }
 .decision-verdict h2 { color: var(--decision); font-size: clamp(34px, 4.25vw, 61px); font-weight: 850; line-height: .96; letter-spacing: -.067em; }
@@ -90,6 +93,7 @@ h1, h2, h3, p { margin: 0; }
 .counterfactual p span { color: var(--muted); }
 .decision-tail { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); }
 .primary-action { min-height: 44px; }
+.decision-secondary { min-height: 44px; }
 .decision-gate { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; font-size: 10px; }
 .decision-gate svg { color: #91c6b3; }
 .landscape-panel { grid-area: landscape; background: #131d24; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
@@ -163,6 +167,7 @@ h1, h2, h3, p { margin: 0; }
 .text-button { border: 0; background: transparent; color: #a7c4e4; font-size: 11px; font-weight: 810; padding: 8px 3px; }
 .text-button:hover { text-decoration: underline; }
 .source-body { margin-top: 7px; }
+.source-guide { color: var(--muted); font-size: 12px; line-height: 1.5; margin-bottom: 8px; }
 .source-body textarea, .source-lines { display: block; width: 100%; background: #101823; border: 1px solid #2d4052; color: #d1deec; padding: 9px; border-radius: 7px; min-height: 95px; font: 11px/1.6 var(--mono); overflow-wrap: anywhere; }
 .source-body textarea { min-height: 122px; resize: vertical; }
 .source-lines { list-style: none; margin: 0; padding: 4px 0; max-height: 200px; overflow-y: auto; }

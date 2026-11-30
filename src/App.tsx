@@ -18,6 +18,7 @@ import { Verification } from './Verification';
 
 type InputValues = Record<PrivateField, string>;
 type ScenarioId = typeof WORLDS[number]['id'] | 'custom';
+type Simulation = { worldId: ScenarioId; price: number; risk: number };
 type EvidenceReceipt = ExtractedEvidenceResult & { offline: boolean };
 type EvidenceRef = { lineId: number; quote: string };
 type WorldState = {
@@ -86,6 +87,7 @@ function programName(compiled: CompiledProgramResult | null) {
 export function App() {
   const [worlds, setWorlds] = useState(initialWorlds);
   const [worldId, setWorldId] = useState<ScenarioId>('original');
+  const [simulation, setSimulation] = useState<Simulation | null>(null);
   const [compiled, setCompiled] = useState<CompiledProgramResult | null>(cloudConfig.ready ? null : recordedProgram);
   const [programPending, setProgramPending] = useState<CompiledProgramResult | null>(null);
   const [cloudAttempts, setCloudAttempts] = useState(0);
@@ -110,12 +112,15 @@ export function App() {
   const compileRequest = useRef<AbortController | null>(null);
   const devicePreparing = useRef(false);
   const activeSection = useRef<HTMLElement>(null);
+  const sourceInput = useRef<HTMLTextAreaElement>(null);
   const selected = worlds[worldId];
   const evidenceReceipt = selected.candidates ?? selected.receipt;
   const program = compiled?.program ?? DEMO_POLICY;
   const inspected = programPending ?? compiled;
   const inspectedProgram = inspected?.program ?? DEMO_POLICY;
-  const facts = useMemo(() => toFacts(selected.values), [selected.values]);
+  const actualFacts = useMemo(() => toFacts(selected.values), [selected.values]);
+  const preview = simulation?.worldId === worldId ? simulation : null;
+  const facts = useMemo(() => preview ? { ...actualFacts, price: preview.price, risk: preview.risk } : actualFacts, [actualFacts, preview]);
   const assessment = useMemo(() => {
     const evaluation = evaluatePolicy(program, facts);
     const counterfactual = analyzeCounterfactual(program, facts);
@@ -174,6 +179,7 @@ export function App() {
   }
 
   function switchWorld(id: ScenarioId, reveal = false) {
+    setSimulation(null);
     setWorldId(id);
     setSourceOpen(false);
     setActiveCitation(null);
@@ -184,18 +190,27 @@ export function App() {
   }
 
   function explorePoint(price: number, risk: number) {
-    patchWorld(worldId, (state) => {
-      const current = toFacts(state.values);
-      return {
-        ...state,
-        values: { ...state.values, price: String(price / 100), risk: String(risk) },
-        refs: {
-          ...state.refs,
-          price: current.price === price ? state.refs.price : undefined,
-          risk: current.risk === risk ? state.refs.risk : undefined,
-        },
-      };
+    setFocusedRule('');
+    setActiveCitation(null);
+    setSimulation(price === actualFacts.price && risk === actualFacts.risk ? null : { worldId, price, risk });
+  }
+
+  function usePrivateReport() {
+    switchWorld('custom');
+    openPrivateInputs(true);
+  }
+
+  function openPrivateInputs(focusSource = false) {
+    setEvidenceOpen(true);
+    requestAnimationFrame(() => {
+      document.getElementById(focusSource ? 'private-source' : 'private-evidence')?.scrollIntoView({ block: 'start' });
+      if (focusSource) sourceInput.current?.focus({ preventScroll: true });
     });
+  }
+
+  function decisionReference(field: PrivateField) {
+    const simulatedField = (field === 'price' || field === 'risk') && facts[field] !== actualFacts[field];
+    return simulatedField ? undefined : selected.refs[field];
   }
 
   function closeDialog() {
@@ -280,16 +295,19 @@ export function App() {
       if (name !== 'compliance' && typeof item.value === 'number') next[name] = item.value;
       refs[name] = item;
     }
+    setSimulation(null);
     patchWorld(worldId, (state) => ({ ...state, values: toInput(next), refs, origin: 'nano', candidates: undefined, receipt: candidates }));
   }
 
   function editSource(source: string) {
+    setSimulation(null);
     localRequest.current++;
     patchWorld('custom', (state) => ({ ...state, source, values: { ...blankValues }, refs: {}, origin: 'human', candidates: undefined, receipt: undefined }));
     if (worldId !== 'custom') switchWorld('custom');
   }
 
   function editValue(field: PrivateField, text: string) {
+    setSimulation(null);
     patchWorld(worldId, (state) => ({
       ...state,
       values: { ...state.values, [field]: text },
@@ -328,21 +346,46 @@ export function App() {
   const world = WORLDS.find(({ id }) => id === worldId);
   const caseName = world?.name ?? 'Your report';
   const compileMode = compiled === recordedProgram ? 'replay' : compiled ? 'live' : 'reference';
-  const evidenceMode = selected.origin === 'nano' ? 'device' : selected.origin === 'fixture' ? 'fixture' : selected.source || Object.keys(facts).length ? 'manual' : 'none';
+  const evidenceMode = selected.origin === 'nano' ? 'device' : selected.origin === 'fixture' ? 'fixture' : selected.source || Object.keys(actualFacts).length ? 'manual' : 'none';
   const compilePhase = compiling ? 'compiling' : programPending ? 'validated' : compiled ? 'applied' : 'idle';
   const currentRule = evaluation.trace.find(({ id }) => id === focusedRule);
+  const exactTarget = !preview && facts.price !== undefined && facts.risk !== undefined && counterfactual.status === 'exact' && counterfactual.changes.length
+    ? { price: counterfactual.changes.find(({ field }) => field === 'price')?.to ?? facts.price,
+      risk: counterfactual.changes.find(({ field }) => field === 'risk')?.to ?? facts.risk } : null;
+  const riskBoundary = assurance.boundaries.find(({ field }) => field === 'risk');
+  const riskTrial = !preview && facts.price !== undefined && facts.risk !== undefined && riskBoundary
+    ? [riskBoundary.value, riskBoundary.value - 1].find((risk) =>
+      risk >= 0 && risk <= 100 && evaluatePolicy(program, { ...facts, risk }).outcome !== evaluation.outcome) : undefined;
+  const nextAction = preview ? 'Return to the offer'
+    : worldId === 'custom' ? evaluation.missing.length ? 'Complete your evidence' : 'Review decision receipt'
+    : worldId === 'revised' && riskTrial !== undefined ? 'Test risk at ' + riskTrial
+    : worldId === 'revised' ? 'Compare original offer'
+    : worldId === 'missing' ? 'Inspect missing evidence' : 'Compare revised offer';
+
+  function nextDecisionAction() {
+    if (preview) setSimulation(null);
+    else if (worldId === 'custom' && !evaluation.missing.length) showModal('receipt');
+    else if (worldId === 'custom') openPrivateInputs(true);
+    else if (worldId === 'missing') {
+      setSourceOpen(true);
+      openPrivateInputs();
+    }
+    else if (worldId === 'revised' && riskTrial !== undefined && facts.price !== undefined) explorePoint(facts.price, riskTrial);
+    else switchWorld(worldId === 'revised' ? 'original' : 'revised');
+  }
+
   const receipt = [
     'AXIOVEIL / Private decision receipt',
     'Program: ' + programName(compiled) + ' · v' + program.version +
       (compileMode === 'replay' ? ' · recorded Gemini response' : compileMode === 'live' ? ' · live Gemini response' : ' · reference policy'),
     'Execution: deterministic local runtime',
     'Evidence: ' + (evidenceMode === 'device' ? 'Chrome Nano, reviewed citations' : evidenceMode === 'fixture' ? 'synthetic fixture' : 'manual or incomplete'),
-    'Scenario: ' + caseName,
+    'Scenario: ' + caseName + (preview ? ' · hypothetical preview. Changed values are uncited.' : ''),
     'Decision: ' + outcomeLabels[evaluation.outcome] + '. ' + evaluation.reason,
     '',
     'Source citations and values',
     ...PRIVATE_FIELDS.map((field) => {
-      const ref = selected.refs[field];
+      const ref = decisionReference(field);
       return FIELD_LABELS[field] + ': ' + formatFact(field, facts[field]) +
         (ref ? ` [${lineLabel(ref.lineId)}] ${ref.quote}` : ' · uncited');
     }),
@@ -394,7 +437,7 @@ export function App() {
             <p className="overline case-kicker">The confidential intelligence runtime</p>
             <h1 id="case-heading">Private Decision Observatory</h1>
             <p>{compileMode === 'reference' ? 'Compare private supplier outcomes under the reference policy, or compile a new one with Gemini.'
-              : 'One cloud-generated program. Compare supplier outcomes while the private evidence stays in this browser.'}</p>
+              : 'Check a private supplier offer, then test what would make it pass. Your evidence stays in this browser.'}</p>
           </div>
           <div className="case-context">
             <span className="case-context-label">{world ? 'Synthetic procurement case' : 'Private report'}</span>
@@ -408,16 +451,17 @@ export function App() {
 
         <div className="observatory-grid">
           <DecisionLead evaluation={evaluation} counterfactual={counterfactual} facts={facts} caseName={caseName}
-            nextAction={worldId === 'revised' ? 'Compare original offer' : 'Compare revised offer'}
-            onNext={() => switchWorld(worldId === 'revised' ? 'original' : 'revised')} />
+            actual={preview ? { facts: actualFacts, evaluation: evaluatePolicy(program, actualFacts) } : undefined}
+            nextAction={nextAction} onNext={nextDecisionAction}
+            onTest={exactTarget ? () => explorePoint(exactTarget.price, exactTarget.risk) : undefined} />
 
           <WorldCompare summaries={summaries} activeId={worldId} sessionCloudAttempts={cloudAttempts}
             attemptsSinceApplied={cloudAttempts - attemptsAtApply} programLabel={programName(compiled)} onSelect={(id) => switchWorld(id, true)}
-            onCustom={() => { switchWorld('custom'); setEvidenceOpen(true); requestAnimationFrame(() => document.getElementById('private-evidence')?.scrollIntoView({ block: 'start' })); }} />
+            onCustom={usePrivateReport} />
 
           <section className="landscape-panel" id="landscape" aria-label="Decision Landscape">
             <DecisionLandscape policy={program} facts={facts} counterfactual={counterfactual} riskBand={selected.riskBand}
-              onPointChange={explorePoint} />
+              sourceFacts={preview ? actualFacts : undefined} onPointChange={explorePoint} />
             <AssuranceStrip policy={program} facts={facts} band={selected.riskBand} assurance={assurance}
               onBandChange={(riskBand) => patchWorld(worldId, (state) => ({ ...state, riskBand }))} />
           </section>
@@ -436,7 +480,7 @@ export function App() {
                 {evaluation.trace.map((rule) => <button key={rule.id} type="button" aria-pressed={focusedRule === rule.id}
                   className={rule.matched ? 'is-matched' : ''} onClick={() => {
                     setFocusedRule(rule.id);
-                    const ref = selected.refs[rule.left.slot] ?? (rule.right.slot ? selected.refs[rule.right.slot] : undefined);
+                    const ref = decisionReference(rule.left.slot) ?? (rule.right.slot ? decisionReference(rule.right.slot) : undefined);
                     setActiveCitation(ref?.lineId ?? null);
                     if (ref) { setSourceOpen(true); setEvidenceOpen(true); }
                   }}>
@@ -449,16 +493,16 @@ export function App() {
                   <span> · {currentRule.matched ? 'Matched' : 'Cleared'}</span></p>
                 {!currentRule.matched && <p>If matched, this rule recommends “{outcomeLabels[currentRule.outcome]}”.</p>}
                 {[currentRule.left.slot, currentRule.right.slot].filter((slot): slot is NonNullable<typeof slot> => Boolean(slot)).map((slot) => {
-                  const ref = selected.refs[slot];
+                  const ref = decisionReference(slot);
                   return <p key={slot} className="rule-reference"><span>{FIELD_LABELS[slot]}</span>
-                    {ref ? <button className="citation" onClick={() => cite(ref.lineId)}>{lineLabel(ref.lineId)}</button> : <small>Uncited</small>}
+                    {ref ? <button className="citation" onClick={() => cite(ref.lineId)}>{lineLabel(ref.lineId)}</button> : <small>{preview && facts[slot] !== actualFacts[slot] ? 'What-if value' : 'Uncited'}</small>}
                     {ref && <q>{ref.quote}</q>}</p>;
                 })}
               </div>}
               <button className="button quiet inspect-button" onClick={() => showModal('inspect')}><Braces size={16} /> Inspect decision program</button>
             </div>
 
-            <div className="detail-column">
+            <div className="detail-column" id="private-source">
               <div className="evidence-summary">
                 <div><h3>Private source</h3>
                   <p>{evidenceMode === 'fixture' ? 'Synthetic report · pre-entered facts'
@@ -473,7 +517,8 @@ export function App() {
                 </div>
                 {(sourceOpen || worldId === 'custom') && <div className="source-body">
                   {worldId === 'custom' ? <>
-                    <textarea aria-label="Private procurement report" maxLength={MAX_SOURCE_CHARS} placeholder="Paste the private procurement report…" value={selected.source}
+                    <p className="source-guide">{device === 'available' ? 'Paste a report, extract with Nano, then confirm the cited fields. You can also enter the fields directly.' : 'Enter an offer, budget, risk score, risk limit and compliance status below. A prepared desktop Chrome can also extract from a report.'}</p>
+                    <textarea ref={sourceInput} aria-label="Private procurement report" maxLength={MAX_SOURCE_CHARS} placeholder="Paste the private procurement report…" value={selected.source}
                       onChange={(event) => editSource(event.target.value)} spellCheck={false} autoComplete="off" />
                     <input type="file" accept=".txt,text/plain" hidden ref={importRef} onChange={async (event) => {
                       const file = event.target.files?.[0];
@@ -503,7 +548,7 @@ export function App() {
                 <div className="fact-fields">
                   {PRIVATE_FIELDS.map((field) => {
                     const ref = selected.refs[field];
-                    const unsupported = selected.values[field] !== '' && facts[field] === undefined;
+                    const unsupported = selected.values[field] !== '' && actualFacts[field] === undefined;
                     const suffix = field === 'price' || field === 'budget' ? 'EUR' : '/ 100';
                     return <div className="fact-row" key={field}>
                       <div><label htmlFor={'fact-' + field}>{FIELD_LABELS[field]}</label>

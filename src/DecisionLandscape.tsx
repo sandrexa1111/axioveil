@@ -8,6 +8,7 @@ type Props = {
   facts: Facts;
   counterfactual: Counterfactual;
   riskBand: number;
+  sourceFacts?: Facts;
   onPointChange(price: number, risk: number): void;
 };
 
@@ -19,8 +20,9 @@ const quote = (amount: number) => money.format(amount / 100);
 const pointText = ({ price, risk }: PlotPoint) => `${quote(price)} · ${risk}/100 risk`;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-export function DecisionLandscape({ policy, facts, counterfactual, riskBand, onPointChange }: Props) {
-  const data = useMemo(() => createDecisionLandscape(policy, facts, counterfactual, riskBand), [policy, facts, counterfactual, riskBand]);
+export function DecisionLandscape({ policy, facts, counterfactual, riskBand, sourceFacts, onPointChange }: Props) {
+  const data = useMemo(() => createDecisionLandscape(policy, facts, counterfactual, riskBand, sourceFacts?.price),
+    [policy, facts, counterfactual, riskBand, sourceFacts]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(860);
   const titleId = useId();
@@ -54,6 +56,9 @@ export function DecisionLandscape({ policy, facts, counterfactual, riskBand, onP
   const fromRisk = (value: number) => bottom - (value - riskRange.min) / (riskRange.max + 1 - riskRange.min) * plotHeight;
   const locate = (point: PlotPoint) => ({ x: fromPrice(point.price + .5), y: fromRisk(point.risk + .5) });
   const active = data.active ? locate(data.active) : undefined;
+  const sourcePoint = sourceFacts?.price !== undefined && sourceFacts.risk !== undefined
+    ? { price: sourceFacts.price, risk: sourceFacts.risk } : undefined;
+  const source = sourcePoint ? locate(sourcePoint) : undefined;
   const target = data.target ? locate(data.target) : undefined;
   const prices = [priceRange.min, Math.round((priceRange.min + priceRange.max) / 2), priceRange.max];
   const risks = [0, 25, 50, 75, 100];
@@ -169,6 +174,10 @@ export function DecisionLandscape({ policy, facts, counterfactual, riskBand, onP
             <line x1={active.x} y1={active.y} x2={target.x} y2={target.y} markerEnd={`url(#${markerId})`} className="landscape__movement" />
             <path d={`M${target.x} ${target.y - 7}l7 7-7 7-7-7z`} className="landscape__target" />
           </g>}
+          {isExact && active && source && <g aria-hidden="true">
+            <line x1={source.x} y1={source.y} x2={active.x} y2={active.y} className="landscape__source-line" />
+            <circle cx={source.x} cy={source.y} r="7" className="landscape__source" />
+          </g>}
           {isExact && active && <g aria-hidden="true">
             <circle cx={active.x} cy={active.y} r="8" className="landscape__active" />
             <circle cx={active.x} cy={active.y} r="2.5" className="landscape__active-center" />
@@ -177,7 +186,8 @@ export function DecisionLandscape({ policy, facts, counterfactual, riskBand, onP
       </div>
 
       <div className="landscape__readings" aria-live="polite">
-        <span><i className="landscape__current-icon" /><span>Current</span> <strong>{data.active ? pointText(data.active) : 'Awaiting price and risk'}</strong></span>
+        <span><i className="landscape__current-icon" /><span>{sourceFacts ? 'What-if' : 'Current'}</span> <strong>{data.active ? pointText(data.active) : 'Awaiting price and risk'}</strong></span>
+        {sourcePoint && <span><i className="landscape__source-icon" /><span>Source offer</span> <strong>{pointText(sourcePoint)}</strong></span>}
         {data.target && <span title={counterfactual.objective}><i className="landscape__target-icon" /><span>Nearest {counterfactual.target === 'approve' ? 'qualifying' : counterfactual.target} point</span> <strong>{pointText(data.target)}</strong></span>}
         {isExact && data.uncertainty && <span><i className="landscape__band-icon" /><span>Risk uncertainty</span> <strong>{data.uncertainty.min}–{data.uncertainty.max}</strong></span>}
       </div>
@@ -187,7 +197,7 @@ export function DecisionLandscape({ policy, facts, counterfactual, riskBand, onP
         {data.boundaries.length > thresholdPreview.length ? ` · +${data.boundaries.length - thresholdPreview.length} more in the plot` : ''}
       </p>}
       <p className="landscape__instruction" id={instructionId}>
-        {!isExact || gateIsBlocked ? data.reason : `Select a point or use the arrow keys to move it. Each step stays on this device.`}
+        {!isExact || gateIsBlocked ? data.reason : 'Select a point or use the arrow keys to preview. The source offer stays unchanged.'}
       </p>
     </section>
   );

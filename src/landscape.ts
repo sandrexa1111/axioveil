@@ -37,7 +37,7 @@ function boundarySegments({ boundaries, prices, risks, cells }: PolicyLandscape)
   });
 }
 
-export function createDecisionLandscape(policy: Policy, facts: Facts, counterfactual: Counterfactual, riskBand: number) {
+export function createDecisionLandscape(policy: Policy, facts: Facts, counterfactual: Counterfactual, riskBand: number, sourcePrice?: number) {
   const price = safeNumber(facts.price, FIELDS.price.min, FIELDS.price.max);
   const risk = safeNumber(facts.risk, FIELDS.risk.min, FIELDS.risk.max);
   const budget = safeNumber(facts.budget, FIELDS.budget.min, FIELDS.budget.max);
@@ -50,7 +50,7 @@ export function createDecisionLandscape(policy: Policy, facts: Facts, counterfac
     };
   }
   const range = {
-    price: priceWindow(budget, [price, target?.price].filter((value): value is number => value !== undefined)),
+    price: priceWindow(budget, [price, target?.price, sourcePrice].filter((value): value is number => value !== undefined)),
     risk: { min: FIELDS.risk.min, max: FIELDS.risk.max },
   };
   const band = Number.isFinite(riskBand) ? Math.min(100, Math.max(0, Math.round(riskBand))) : 0;

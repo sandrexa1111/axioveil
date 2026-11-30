@@ -18,11 +18,13 @@ type DecisionLeadProps = {
   counterfactual: Counterfactual;
   facts: Facts;
   caseName: string;
+  actual?: { facts: Facts; evaluation: Evaluation };
   nextAction: string;
   onNext: () => void;
+  onTest?: () => void;
 };
 
-export function DecisionLead({ evaluation, counterfactual, facts, caseName, nextAction, onNext }: DecisionLeadProps) {
+export function DecisionLead({ evaluation, counterfactual, facts, caseName, actual, nextAction, onNext, onTest }: DecisionLeadProps) {
   const title = outcomeLabels[evaluation.outcome];
   const flagged = evaluation.trace.filter((rule) => rule.matched).length;
   const gates = evaluation.appliedRule === 'mandatory-compliance' ? 'Mandatory compliance'
@@ -31,17 +33,19 @@ export function DecisionLead({ evaluation, counterfactual, facts, caseName, next
   return (
     <section className={'decision-panel ' + evaluation.outcome} aria-label="Current decision">
       <div className="decision-head">
-        <p className="overline"><span className="signal-dot" /> Current decision</p>
+        <p className={'overline' + (actual ? ' what-if-label' : '')}><span className="signal-dot" /> {actual ? 'What-if preview' : 'Current decision'}</p>
         <span className="case-label">{caseName}</span>
       </div>
       <div className="decision-verdict" aria-live="polite">
         <h2>{title}</h2>
         <p>{evaluation.reason}</p>
       </div>
-      <div className="decision-inputs" aria-label="Current supplier values">
+      <div className="decision-inputs" aria-label={actual ? 'Hypothetical supplier values' : 'Current supplier values'}>
         <div><small>Quoted price</small><strong>{facts.price === undefined ? '—' : shortMoney.format(facts.price / 100)}</strong></div>
         <div><small>Supplier risk</small><strong>{facts.risk === undefined ? '—' : facts.risk}<em>{facts.risk !== undefined && '/100'}</em></strong></div>
       </div>
+      {actual && <p className="original-values">Source offer <strong>{outcomeLabels[actual.evaluation.outcome]}</strong>
+        {' · '}{formatFact('price', actual.facts.price)}{' · Risk '}{formatFact('risk', actual.facts.risk)}</p>}
       <div className="counterfactual">
         <div className="counterfactual-head"><GitBranch size={16} /><h3>What would change the decision?</h3></div>
         {counterfactual.changes.length > 0 ? <>
@@ -54,11 +58,14 @@ export function DecisionLead({ evaluation, counterfactual, facts, caseName, next
             ))}
           </div>
           <p>{counterfactual.changes.length > 1 ? 'Both changes are required.' : 'This change reaches “Meets policy”.'} <span>Exact on supported inputs.</span></p>
-        </> : <p>{counterfactual.status === 'already' ? 'This offer meets the policy. Use the landscape to test whether that holds.' : counterfactual.reason}</p>}
+        </> : <p>{counterfactual.status === 'already' ? 'These terms clear all required policy checks.' : counterfactual.reason}</p>}
       </div>
       <div className="decision-tail">
-        <button className="button primary-action" onClick={onNext}>{nextAction}<ArrowRight size={17} /></button>
-        <span className="decision-gate"><ShieldCheck size={14} /> {gates}</span>
+        <button className="button primary-action" onClick={onTest ?? onNext}>
+          {onTest ? 'Test these changes' : nextAction}<ArrowRight size={17} />
+        </button>
+        {onTest ? <button className="button quiet decision-secondary" onClick={onNext}>{nextAction}</button>
+          : <span className="decision-gate"><ShieldCheck size={14} /> {gates}</span>}
       </div>
     </section>
   );
