@@ -439,12 +439,13 @@ export function App() {
                     if (ref) { setSourceOpen(true); setEvidenceOpen(true); }
                   }}>
                   <span><strong>{describeCondition(program.rules.find(({ id }) => id === rule.id)!)}</strong>
-                    <small>{rule.applied ? 'Decisive' : rule.matched ? 'Also matched' : 'Cleared'} · {outcomeLabels[rule.outcome]}</small></span><ArrowUpRight size={16} />
+                    <small>{rule.applied ? 'Decisive · ' + outcomeLabels[rule.outcome] : rule.matched ? 'Also matched · ' + outcomeLabels[rule.outcome] : 'Cleared'}</small></span><ArrowUpRight size={16} />
                 </button>)}
               </div>}
               {currentRule && <div className="rule-detail" aria-live="polite">
                 <p><strong>{formatFact(currentRule.left.slot, currentRule.left.value)} {operations[currentRule.op]} {formatFact(currentRule.left.slot, currentRule.right.value)}</strong>
                   <span> · {currentRule.matched ? 'Matched' : 'Cleared'}</span></p>
+                {!currentRule.matched && <p>If matched, this rule recommends “{outcomeLabels[currentRule.outcome]}”.</p>}
                 {[currentRule.left.slot, currentRule.right.slot].filter((slot): slot is NonNullable<typeof slot> => Boolean(slot)).map((slot) => {
                   const ref = selected.refs[slot];
                   return <p key={slot} className="rule-reference"><span>{FIELD_LABELS[slot]}</span>

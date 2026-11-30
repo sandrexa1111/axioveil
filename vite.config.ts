@@ -22,7 +22,9 @@ const shell = ['/', ${assets.map((name) => JSON.stringify('/' + name)).join(', '
 const staticPaths = new Set(shell.slice(1));
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(shell)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(
+    shell.map((path) => new Request(path, { cache: path === '/' ? 'reload' : 'default' }))
+  )).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(
@@ -33,7 +35,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (event.request.mode === 'navigate' && url.pathname === '/') {
-    event.respondWith(caches.open(cacheName).then((cache) => cache.match('/', { ignoreVary: true })).then((entry) => entry ?? fetch(event.request)));
+    event.respondWith(fetch(event.request, { cache: 'no-cache' }).catch(async () => {
+      const cache = await caches.open(cacheName);
+      return (await cache.match('/', { ignoreVary: true })) ?? Response.error();
+    }));
   } else if (staticPaths.has(url.pathname) && !url.search) {
     // Precached files contain identical bytes for every allowed same-origin request.
     // Module and font requests can have a different Origin header than cache.addAll.

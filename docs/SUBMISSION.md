@@ -13,7 +13,7 @@
 
 ## What it does
 
-A €48,700 pump replacement sits outside policy. AXIOVEIL shows why, calculates that the quote must drop by €3,700 and risk must improve by seven points, then evaluates a revised offer under the same policy. The revised offer meets policy at the recorded risk score. A score of 66 would still send it to human review.
+AXIOVEIL turns cloud intelligence into an inspectable program that can reason over confidential evidence on a private device. In our procurement demonstration, a €48,700 pump replacement sits outside policy. AXIOVEIL shows why, calculates that the quote must drop by €3,700 and risk must improve by seven points, then evaluates a revised offer under the same policy. The revised offer meets policy at the recorded risk score. A score of 66 would still send it to human review.
 
 The procurement reviewer can check every usable fact against its source and explore an alternative in the browser. The private quote, budget, risk scores and compliance evidence stay outside the cloud compiler request. The reviewer retains the final decision.
 
@@ -31,7 +31,7 @@ For report interpretation, Firebase AI Logic uses `ONLY_ON_DEVICE` with Chrome�
 
 In one recorded Chrome workflow, a real Gemini 4 Hydrogen request produced a validated program. The test recorded one successful cloud generation request, zero further external application requests during private interpretation and scenario changes, and zero matches for the tested synthetic canaries in observed request bodies and URLs. A separate fresh offline report produced five source-cited fields. Chrome 158 exposed the device model as `gemma4_component` with the `prompt_api_gemma4` feature available, and Firebase reported device inference.
 
-The deterministic policy matched all 14 held-out synthetic outcomes with pre-typed facts. In a separate five-report Chrome comparison, AXIOVEIL reused the recorded program and matched five expected decisions. Direct local reasoning matched two and gave three wrong answers. Direct cloud reasoning returned two correct answers and three request errors. These measurements describe the documented runs and fixtures. [Evidence, methods and reproduction](https://github.com/sandrexa1111/axioveil/blob/main/docs/EVIDENCE.md)
+The 56 automated tests include independent checks of exact landscape boundaries and mandatory compliance. The deterministic policy matched all 14 held-out synthetic outcomes with pre-typed facts. In a separate five-report Chrome comparison, AXIOVEIL reused the recorded program and matched five expected decisions. Direct local reasoning matched two and gave three wrong answers. Direct cloud reasoning returned two correct answers and three request errors. These measurements describe the documented runs and fixtures. [Evidence, methods and reproduction](https://github.com/sandrexa1111/axioveil/blob/main/docs/EVIDENCE.md)
 
 ## Challenges and learning
 
@@ -39,7 +39,7 @@ A convincing decision requires traceable evidence as well as a valid program. Un
 
 ## Judge access
 
-Open the hosted app and explore **Original offer**, **Revised offer** and **Missing certificate**. Each runs in the browser against the same validated policy. Try an edit to a negotiable value and inspect the resulting recommendation and cited evidence.
+Open the hosted app and explore **Original offer**, **Revised offer** and **Missing certificate**. Each runs in the browser against the same validated policy. Move the price and risk marker in the Decision Landscape, review risk assurance, and open the decision receipt to inspect the cited evidence.
 
 The public Spark build includes the real, previously compiled Hydrogen program and labels its origin. Fresh cloud compilation was verified through an authorized loopback development configuration. The public build offers live local inference in compatible Chrome and an editable synthetic workspace without sign-in. For live Nano extraction, prepare a recent desktop Chrome profile as documented. For fresh cloud compilation, reproduce the setup in an authorized Firebase project. [Browser and Firebase setup](https://github.com/sandrexa1111/axioveil#quick-start)
 
