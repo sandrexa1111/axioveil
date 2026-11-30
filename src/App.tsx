@@ -460,7 +460,7 @@ export function App() {
       </div>
       {evidenceOpen && <div id="private-source-controls">
         <div className="source-status">
-          <div><FileInput size={17} /><span>{world?.title ?? 'Your private document'}</span></div>
+          <div><FileInput size={17} /><span>{world?.title ?? (canPasteReport ? 'Your private document' : 'Offer details')}</span></div>
           {worldId !== 'custom' && <button className="text-button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>Source <ChevronDown size={15} /></button>}
         </div>
         {worldId === 'custom' && <p className="source-guide">{device === 'available' ? 'Paste a report, extract with Nano, then confirm the cited fields. You can also enter the fields directly.' : 'Enter the five facts below to get a decision. A prepared desktop Chrome can also extract from report text.'}</p>}
@@ -543,7 +543,7 @@ export function App() {
           {device === 'downloading' && <span className="inline-status">Chrome model download {download > 0 ? Math.round(download * 100) + '%' : 'queued'}</span>}
           {evidenceReceipt && <span className="inline-status"><Fingerprint size={13} /> On device · {(evidenceReceipt.elapsedMs / 1000).toFixed(1)} s</span>}
           {(device === 'unavailable' || device === 'downloading') && <details className="runtime-help">
-            <summary>Device setup and demo mode</summary><p>Use eligible desktop Chrome for Nano. Enable Gemma 4 for Built-in AI and Prompt API multimodal input in <code>chrome://flags</code>. Check model progress in <code>chrome://on-device-internals</code>. The synthetic scenarios and manual inputs remain available here.</p>
+            <summary>Set up desktop Chrome for extraction</summary><p>Use eligible desktop Chrome for Nano. Enable Gemma 4 for Built-in AI and Prompt API multimodal input in <code>chrome://flags</code>. Check model progress in <code>chrome://on-device-internals</code>.</p>
           </details>}
         </div>
       </div>}
@@ -594,7 +594,7 @@ export function App() {
             <p className="case-description">Check your supplier offer against budget, risk and compliance. Your evidence stays in this browser.</p>
             <div className="case-actions" aria-label="Choose a workflow">
               <button type="button" className="button primary-action" aria-pressed={!world} onClick={usePrivateReport}>
-                Use your report <ArrowRight size={17} />
+                {canPasteReport ? 'Use your report' : 'Enter your offer'} <ArrowRight size={17} />
               </button>
               <button type="button" className="button quiet" aria-pressed={Boolean(world)} onClick={() => switchWorld('original')}>
                 Try sample walkthrough
