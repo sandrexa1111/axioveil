@@ -10,7 +10,7 @@ Compile a procurement policy with cloud Gemini. Apply the validated program to c
 
 ## Guided demo
 
-AXIOVEIL opens on **Your supplier report**. Enter your quote, budget, risk score, risk limit and compliance status, or paste a report for Nano in a prepared desktop Chrome. Review the facts and export a local decision receipt.
+AXIOVEIL opens on **Your supplier report**. Enter your quote, budget, risk score, risk limit and compliance status, or paste or import a TXT report for Nano in a prepared desktop Chrome. Review the facts and export a local decision receipt. Select **Add a second offer** to compare two independent reports under the same policy. If the second report shares the first offer's budget and risk limit, copy the available limits into the blank fields.
 
 Select **Try sample walkthrough** for the synthetic procurement case. **Test these changes** previews the terms that make the original offer pass. **Compare revised offer**, then **Test risk at 66**, shows where that offer switches to review. You can also move the Decision Landscape marker with the pointer or arrow keys. Receipts label hypothetical values and omit their source citations.
 

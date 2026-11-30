@@ -72,6 +72,19 @@ h1, h2, h3, p { margin: 0; }
 .report-entry .decision-panel { grid-area: auto; align-self: start; }
 .report-entry .decision-panel.awaiting-evidence { --decision: #a4d5fb; }
 .report-entry .awaiting-evidence .decision-verdict h2 { font-size: clamp(29px, 3.2vw, 46px); }
+.report-actions { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+.report-actions .button { min-height: 44px; }
+.private-comparison { margin-bottom: 12px; }
+.private-comparison header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 5px 12px; margin-bottom: 7px; }
+.private-comparison h3 { font-size: 15px; }
+.private-offers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.private-offer { display: grid; text-align: left; gap: 4px; background: #18242d; border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 10px; min-height: 58px; color: var(--muted); font-size: 12px; }
+.private-offer[aria-pressed="true"], .private-offer:hover { border-color: #9acfbf; }
+.private-offer span:first-child { display: flex; align-items: center; justify-content: space-between; gap: 5px; color: var(--ink); }
+.private-offer.approve b { color: var(--mint); }
+.private-offer.review b { color: var(--gold); }
+.private-offer.reject b { color: var(--rose); }
+.copy-limits { margin-block: 4px; min-height: 44px; }
 .decision-panel { grid-area: decision; --decision: var(--rose); display: flex; flex-direction: column; min-width: 0; padding: 20px 21px; background: #182229; border: 1px solid var(--line); border-top: 2px solid var(--decision); border-radius: var(--radius); }
 .decision-panel.approve { --decision: var(--mint); }
 .decision-panel.review { --decision: var(--gold); }

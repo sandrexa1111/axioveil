@@ -17,7 +17,11 @@ import { IntelligenceBoundary } from './IntelligenceBoundary';
 import { Verification } from './Verification';
 
 type InputValues = Record<PrivateField, string>;
-type ScenarioId = typeof WORLDS[number]['id'] | 'custom';
+const PRIVATE_OFFERS = [
+  { id: 'custom', name: 'Offer A' }, { id: 'private-revised', name: 'Offer B' },
+] as const;
+type PrivateOfferId = typeof PRIVATE_OFFERS[number]['id'];
+type ScenarioId = typeof WORLDS[number]['id'] | PrivateOfferId;
 type Simulation = { worldId: ScenarioId; price: number; risk: number };
 type EvidenceReceipt = ExtractedEvidenceResult & { offline: boolean };
 type EvidenceRef = { lineId: number; quote: string };
@@ -71,7 +75,9 @@ function initialWorlds(): Record<ScenarioId, WorldState> {
     }
     fresh[world.id] = { source: world.source, values: toInput(world.facts), refs, origin: 'fixture', riskBand: world.uncertainty };
   }
-  fresh.custom = { source: '', values: { ...blankValues }, refs: {}, origin: 'human', riskBand: 5 };
+  for (const { id } of PRIVATE_OFFERS) {
+    fresh[id] = { source: '', values: { ...blankValues }, refs: {}, origin: 'human', riskBand: 5 };
+  }
   return fresh;
 }
 
@@ -87,6 +93,7 @@ function programName(compiled: CompiledProgramResult | null) {
 export function App() {
   const [worlds, setWorlds] = useState(initialWorlds);
   const [worldId, setWorldId] = useState<ScenarioId>('custom');
+  const [comparing, setComparing] = useState(false);
   const [simulation, setSimulation] = useState<Simulation | null>(null);
   const [compiled, setCompiled] = useState<CompiledProgramResult | null>(cloudConfig.ready ? null : recordedProgram);
   const [programPending, setProgramPending] = useState<CompiledProgramResult | null>(null);
@@ -108,13 +115,14 @@ export function App() {
   const [modal, setModal] = useState<'compile' | 'inspect' | 'receipt' | null>(null);
   const modalRef = useRef<HTMLDialogElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
-  const localRequest = useRef(0);
+  const localRequests = useRef<Partial<Record<ScenarioId, number>>>({});
   const compileRequest = useRef<AbortController | null>(null);
   const devicePreparing = useRef(false);
   const activeSection = useRef<HTMLElement>(null);
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const priceInput = useRef<HTMLInputElement>(null);
   const selected = worlds[worldId];
+  const privateOffer = PRIVATE_OFFERS.find(({ id }) => id === worldId);
   const evidenceReceipt = selected.candidates ?? selected.receipt;
   const canPasteReport = device !== 'unavailable';
   const program = compiled?.program ?? DEMO_POLICY;
@@ -183,7 +191,7 @@ export function App() {
   function switchWorld(id: ScenarioId, reveal = false) {
     setSimulation(null);
     setWorldId(id);
-    setEvidenceOpen(id === 'custom');
+    setEvidenceOpen(PRIVATE_OFFERS.some((offer) => offer.id === id));
     setSourceOpen(false);
     setActiveCitation(null);
     setFocusedRule('');
@@ -199,8 +207,28 @@ export function App() {
   }
 
   function usePrivateReport() {
-    switchWorld('custom');
+    switchWorld(privateOffer?.id ?? 'custom');
     openPrivateInputs(true);
+  }
+
+  function addSecondOffer() {
+    setComparing(true);
+    switchWorld('private-revised');
+    openPrivateInputs(true);
+  }
+
+  function useFirstOfferLimits() {
+    const first = worlds.custom.values;
+    const limits = toFacts(first);
+    setSimulation(null);
+    patchWorld('private-revised', (state) => ({
+      ...state,
+      values: {
+        ...state.values,
+        budget: state.values.budget || (limits.budget === undefined ? '' : first.budget),
+        riskCap: state.values.riskCap || (limits.riskCap === undefined ? '' : first.riskCap),
+      },
+    }));
   }
 
   function openPrivateInputs(focusSource = false) {
@@ -269,18 +297,19 @@ export function App() {
     if (extracting || device !== 'available' || !selected.source.trim()) return;
     const id = worldId;
     const source = selected.source;
-    const tick = ++localRequest.current;
+    const tick = (localRequests.current[id] ?? 0) + 1;
+    localRequests.current[id] = tick;
     const startedOffline = !navigator.onLine;
     setExtracting(id);
     setError('');
     try {
       const result = await extractProcurementEvidence(makeRawDocument(source));
       const candidates = { ...result, offline: startedOffline && !navigator.onLine };
-      if (tick === localRequest.current) {
+      if (tick === localRequests.current[id]) {
         patchWorld(id, (state) => state.source === source ? { ...state, candidates } : state);
       }
     } catch (failure) {
-      if (tick === localRequest.current) setError(errorMessage(failure));
+      if (tick === localRequests.current[id]) setError(errorMessage(failure));
     } finally {
       setExtracting(null);
     }
@@ -290,7 +319,7 @@ export function App() {
     const candidates = selected.candidates;
     if (!candidates) return;
     const next: Facts = {};
-    const refs: WorldState['refs'] = {};
+    const refs = { ...selected.refs };
     for (const name of PRIVATE_FIELDS) {
       const item = candidates.values[name];
       if (!item || candidates.conflicts.includes(name)) continue;
@@ -298,15 +327,29 @@ export function App() {
       if (name !== 'compliance' && typeof item.value === 'number') next[name] = item.value;
       refs[name] = item;
     }
+    const verified = toInput(next);
+    const values = { ...selected.values };
+    for (const field of PRIVATE_FIELDS) {
+      if (candidates.conflicts.includes(field)) {
+        values[field] = '';
+        delete refs[field];
+      } else if (verified[field] !== '') {
+        values[field] = verified[field];
+      }
+    }
     setSimulation(null);
-    patchWorld(worldId, (state) => ({ ...state, values: toInput(next), refs, origin: 'nano', candidates: undefined, receipt: candidates }));
+    patchWorld(worldId, (state) => ({ ...state, values, refs, origin: 'nano', candidates: undefined, receipt: candidates }));
   }
 
   function editSource(source: string) {
+    if (!privateOffer) return;
     setSimulation(null);
-    localRequest.current++;
-    patchWorld('custom', (state) => ({ ...state, source, values: { ...blankValues }, refs: {}, origin: 'human', candidates: undefined, receipt: undefined }));
-    if (worldId !== 'custom') switchWorld('custom');
+    localRequests.current[privateOffer.id] = (localRequests.current[privateOffer.id] ?? 0) + 1;
+    patchWorld(privateOffer.id, (state) => {
+      const values = { ...state.values };
+      for (const field of PRIVATE_FIELDS) if (state.refs[field]) values[field] = '';
+      return { ...state, source, values, refs: {}, origin: 'human', candidates: undefined, receipt: undefined };
+    });
   }
 
   function editValue(field: PrivateField, text: string) {
@@ -347,7 +390,7 @@ export function App() {
     : device === 'checking' ? 'Checking device'
     : 'Manual entry ready';
   const world = WORLDS.find(({ id }) => id === worldId);
-  const caseName = world?.name ?? 'Your report';
+  const caseName = world?.name ?? (comparing ? privateOffer?.name ?? 'Your report' : 'Your report');
   const compileMode = compiled === recordedProgram ? 'replay' : compiled ? 'live' : 'reference';
   const evidenceMode = selected.origin === 'nano' ? 'device' : selected.origin === 'fixture' ? 'fixture' : selected.source || Object.keys(actualFacts).length ? 'manual' : 'none';
   const fieldCount = Object.keys(actualFacts).length;
@@ -361,15 +404,15 @@ export function App() {
     ? [riskBoundary.value, riskBoundary.value - 1].find((risk) =>
       risk >= 0 && risk <= 100 && evaluatePolicy(program, { ...facts, risk }).outcome !== evaluation.outcome) : undefined;
   const nextAction = preview ? 'Return to the offer'
-    : worldId === 'custom' ? evaluation.missing.length ? 'Complete your evidence' : 'Review decision receipt'
+    : privateOffer ? evaluation.missing.length ? 'Complete your evidence' : 'Review decision receipt'
     : worldId === 'revised' && riskTrial !== undefined ? 'Test risk at ' + riskTrial
     : worldId === 'revised' ? 'Compare original offer'
     : worldId === 'missing' ? 'Inspect missing evidence' : 'Compare revised offer';
 
   function nextDecisionAction() {
     if (preview) setSimulation(null);
-    else if (worldId === 'custom' && !evaluation.missing.length) showModal('receipt');
-    else if (worldId === 'custom') openPrivateInputs(true);
+    else if (privateOffer && !evaluation.missing.length) showModal('receipt');
+    else if (privateOffer) openPrivateInputs(true);
     else if (worldId === 'missing') {
       setSourceOpen(true);
       openPrivateInputs();
@@ -461,11 +504,11 @@ export function App() {
       {evidenceOpen && <div id="private-source-controls">
         <div className="source-status">
           <div><FileInput size={17} /><span>{world?.title ?? (canPasteReport ? 'Your private document' : 'Offer details')}</span></div>
-          {worldId !== 'custom' && <button className="text-button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>Source <ChevronDown size={15} /></button>}
+          {!privateOffer && <button className="text-button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(!sourceOpen)}>Source <ChevronDown size={15} /></button>}
         </div>
-        {worldId === 'custom' && <p className="source-guide">{device === 'available' ? 'Paste a report, extract with Nano, then confirm the cited fields. You can also enter the fields directly.' : 'Enter the five facts below to get a decision. A prepared desktop Chrome can also extract from report text.'}</p>}
-        {(worldId === 'custom' ? canPasteReport : sourceOpen) && <div className="source-body">
-          {worldId === 'custom' ? <>
+        {privateOffer && <p className="source-guide">{device === 'available' ? 'Paste your report or enter facts below. Fill missing fields with values you’ve verified.' : 'Enter the five facts below to get a decision. A prepared desktop Chrome can also extract from report text.'}</p>}
+        {(privateOffer ? canPasteReport : sourceOpen) && <div className="source-body">
+          {privateOffer ? <>
             <textarea ref={sourceInput} aria-label="Private procurement report" maxLength={MAX_SOURCE_CHARS} placeholder="Paste the private procurement report…" value={selected.source}
               onChange={(event) => editSource(event.target.value)} spellCheck={false} autoComplete="off" />
             <input type="file" accept=".txt,text/plain" hidden ref={importRef} onChange={async (event) => {
@@ -498,6 +541,8 @@ export function App() {
           </ol>}
         </div>}
 
+        {worldId === 'private-revised' && (['budget', 'riskCap'] as const).some((field) => !selected.values[field] && toFacts(worlds.custom.values)[field] !== undefined) &&
+          <button type="button" className="text-button copy-limits" onClick={useFirstOfferLimits}>Copy available limits from Offer A</button>}
         <div className="fact-fields">
           {PRIVATE_FIELDS.map((field) => {
             const ref = selected.refs[field];
@@ -518,7 +563,7 @@ export function App() {
             </div>;
           })}
         </div>
-        {worldId === 'custom' && <div className={'report-progress ' + evaluation.outcome}>
+        {privateOffer && <div className={'report-progress ' + evaluation.outcome}>
         <p aria-live="polite"><strong>{fieldCount} of {PRIVATE_FIELDS.length} fields</strong>
           {' · '}{fieldCount ? outcomeLabels[evaluation.outcome] : 'Awaiting facts'}</p>
         {fieldCount > 0 && <a href="#offer-result">View decision <ArrowUpRight size={14} /></a>}
@@ -529,7 +574,8 @@ export function App() {
             const candidate = selected.candidates?.values[field];
             const conflict = selected.candidates?.conflicts.includes(field);
             return <div className="candidate" key={field}><strong>{FIELD_LABELS[field]}</strong>
-              <span>{!candidate || conflict ? conflict ? 'Conflicting evidence' : 'No verified quote' : formatFact(field, candidate.value)}</span>
+                <span>{conflict ? 'Conflicting evidence · verify manually' : candidate ? formatFact(field, candidate.value)
+                  : selected.values[field] && !selected.refs[field] ? 'Manual entry kept' : 'No verified quote'}</span>
               {candidate && !conflict && <button title={candidate.quote} className="citation" onClick={() => cite(candidate.lineId)}>{lineLabel(candidate.lineId)}</button>}
             </div>;
           })}
@@ -560,8 +606,29 @@ export function App() {
     <section className={'details-section' + (world ? '' : ' report-entry')} id="private-evidence" aria-labelledby="evidence-heading">
       <header className="section-title">
         <div><p className="overline">Private device</p><h2 id="evidence-heading">{world ? 'Evidence and decision receipt' : 'Your supplier report'}</h2></div>
-        {(world || fieldCount > 0) && <button type="button" className="button quiet" onClick={() => showModal('receipt')}><Fingerprint size={16} /> View decision receipt</button>}
+        <div className="report-actions">
+          {!world && !comparing && <button type="button" className="button quiet" onClick={addSecondOffer}>Add a second offer <ArrowRight size={16} /></button>}
+          {(world || fieldCount > 0) && <button type="button" className="button quiet" onClick={() => showModal('receipt')}><Fingerprint size={16} /> View decision receipt</button>}
+        </div>
       </header>
+      {privateOffer && comparing && <section className="private-comparison" aria-labelledby="private-comparison-heading">
+        <header><h3 id="private-comparison-heading">Your offers under one policy</h3>
+          <span className="generation-count">{cloudAttempts - attemptsAtApply} cloud calls since policy loaded</span></header>
+        <div className="private-offers">
+          {PRIVATE_OFFERS.map(({ id, name }) => {
+            const offerFacts = toFacts(worlds[id].values);
+            const outcome = evaluatePolicy(program, offerFacts).outcome;
+            const hasFacts = Object.keys(offerFacts).length > 0;
+            return <button type="button" className={'private-offer ' + (hasFacts ? outcome : 'empty')} key={id}
+              aria-pressed={id === worldId} onClick={() => switchWorld(id)}>
+              <span><strong>{name}</strong><ArrowUpRight size={15} /></span>
+              <span><b>{hasFacts ? outcomeLabels[outcome] : 'Awaiting facts'}</b>
+                {offerFacts.price !== undefined && <> · {shortMoney.format(offerFacts.price / 100)}</>}
+                {offerFacts.risk !== undefined && <> · Risk {offerFacts.risk}</>}</span>
+            </button>;
+          })}
+        </div>
+      </section>}
       <div className="detail-grid">
         {world ? ruleProvenance : reportControls}
         {world ? reportControls : decisionPanel}
