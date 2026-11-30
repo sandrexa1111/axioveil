@@ -18,7 +18,7 @@ import { Verification } from './Verification';
 
 type InputValues = Record<PrivateField, string>;
 type ScenarioId = typeof WORLDS[number]['id'] | 'custom';
-type EvidenceReceipt = ExtractedEvidenceResult;
+type EvidenceReceipt = ExtractedEvidenceResult & { offline: boolean };
 type EvidenceRef = { lineId: number; quote: string };
 type WorldState = {
   source: string;
@@ -252,10 +252,12 @@ export function App() {
     const id = worldId;
     const source = selected.source;
     const tick = ++localRequest.current;
+    const startedOffline = !navigator.onLine;
     setExtracting(id);
     setError('');
     try {
-      const candidates = await extractProcurementEvidence(makeRawDocument(source));
+      const result = await extractProcurementEvidence(makeRawDocument(source));
+      const candidates = { ...result, offline: startedOffline && !navigator.onLine };
       if (tick === localRequest.current) {
         patchWorld(id, (state) => state.source === source ? { ...state, candidates } : state);
       }
@@ -555,7 +557,7 @@ export function App() {
         <section className="details-section" id="verification" aria-label="Verification">
           <Verification compileMode={compileMode} program={compiled ?? undefined}
             deviceRun={evidenceReceipt ? { requestId: evidenceReceipt.requestId, elapsedMs: evidenceReceipt.elapsedMs,
-              citedFields: Object.keys(evidenceReceipt.values).length } : undefined} sessionCloudAttempts={cloudAttempts} />
+              citedFields: Object.keys(evidenceReceipt.values).length, offline: evidenceReceipt.offline } : undefined} sessionCloudAttempts={cloudAttempts} />
         </section>
 
         <footer className="footnote"><span><ShieldCheck size={16} /> Private scenarios live in this tab.</span><span>Firebase AI Logic <i /> Desktop Chrome</span></footer>

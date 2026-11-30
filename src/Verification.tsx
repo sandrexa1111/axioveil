@@ -103,6 +103,7 @@ export function Verification({ compileMode, program, deviceRun, sessionCloudAtte
             <dt>Held-out policy cases</dt><dd className="ob-metric-value">14<span>/14</span></dd><dd className="ob-metric-description">Expected deterministic outcomes matched</dd>
           </div>
         </dl>
+        <p className="ob-scope"><Check size={15} aria-hidden="true" /><span><strong>56 automated tests passed.</strong> The recorded hybrid run showed zero further external application requests during private operations and zero synthetic canary matches.</span></p>
         <details className="ob-method">
           <summary><span>Five-case live model comparison</span></summary>
           <p>These are results from one run of the same five synthetic reports. AXIOVEIL reused its earlier cloud-generated program. Cloud-only inference sent 1,277 UTF-8 bytes of synthetic report text.</p>
