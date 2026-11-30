@@ -1,47 +1,43 @@
-# AXIOVEIL Devpost draft
+# AXIOVEIL Devpost entry
 
-Copy confirmed details from the release evidence before submitting.
-
-| Field | Draft |
+| Field | Submission text |
 | --- | --- |
 | Project name | AXIOVEIL — The Confidential Intelligence Runtime |
 | Tagline | Intelligence without disclosure. |
 | Platform | Web (Chrome) |
-| Project history | New application during the contest period. Develops the same-window BOUNDARY workspace into the AXIOVEIL runtime. |
-| Source | Add the verified public GitHub URL and tested commit. |
-| Working build | Add the verified judge link and guest instructions. |
-| Video | Add the verified public YouTube link after authorizing upload. |
+| Public source | https://github.com/sandrexa1111/axioveil |
+| Working app | https://axioveil-hybrid-2026.web.app |
+| Video | Add the verified public YouTube URL after video approval and publication. |
+| License | Apache-2.0 |
 
 ## Inspiration
 
-A procurement team would like stronger reasoning about a decision, but its vendor quotes, internal budget and risk scores are confidential. It might evaluate several offers against the same policy. Sending each offer to a model is an expensive way to reuse those rules and discloses values the model does not need to define the policy.
+Procurement teams repeatedly evaluate supplier quotes against an internal budget, risk threshold and mandatory checks. A cloud model can help define that policy without seeing any of the numbers it will eventually evaluate. AXIOVEIL separates those two jobs.
 
 ## What it does
 
-AXIOVEIL compiles a public procurement objective into an inspectable decision program. The user sees which fields and conditions the program can use. On the device, Gemini interprets each private proposal and the runtime validates its evidence before applying the same decision program. The user can switch proposals, adjust a negotiable assumption and inspect what change would flip a decision. For a failed mandatory condition, the reviewer must obtain evidence that it is satisfied.
+AXIOVEIL compiles a public objective and a fixed field vocabulary into an inspectable decision program. Gemini Nano finds relevant evidence in each private report, and the browser verifies the cited lines and derives typed facts. Users review those facts and run the same policy across offers. The runtime shows the rule that drove the outcome, what would need to change, and whether risk uncertainty could change the recommendation. Missing or contradictory evidence calls for review.
 
 ## How we built it
 
-React, TypeScript and Firebase AI Logic for Web. The Axiom Compiler uses cloud Gemini on the approved objective and a bounded field registry. Chrome’s Prompt API, through Firebase AI Logic’s `ONLY_ON_DEVICE` route, interprets private evidence. The local evaluator validates and executes the returned declarative program and records rule outcomes. The program can be applied to several synthetic proposals with no separate cloud analysis of those proposals.
-
-Update this section with the verified Firebase SDK version, deployed App Check setup, configured and observed cloud model identity, and the Chrome component/version confirmed for private inference. Keep modeled behavior and real measurements distinguishable.
+We use Firebase AI Logic for Web (Firebase JS SDK 13.4.0). The compiler calls Gemini 4 Hydrogen with an App Check-protected Firebase project and displays the generated JSON. For private documents, the SDK runs Chrome’s on-device model with `ONLY_ON_DEVICE` and a separate configuration without a usable cloud endpoint. The browser validates the model-written program before executing it. The TypeScript rule engine can evaluate different scenarios offline. It computes exact changes over its bounded integer domains and keeps mandatory compliance fixed.
 
 ## Challenges
 
-An allowed field and a value for that field carry different information and have different permissions. We had to design the compiler boundary, decision language and local extraction independently. A program with the wrong schema, units or supported operations must fail validation. Missing or contradictory evidence must lead to review when it affects the result. Counterfactuals must state their search bounds and hold mandatory conditions fixed.
+We gave the model a vocabulary for the decision without giving it the confidential values. The local extractor selects evidence lines, while deterministic checks verify the citation, units and conflicts. This lets the runtime flag an unresolved fact instead of treating a model guess as a number. We also preserve the distinction between a model’s rule explanation and the trace produced by executing that rule.
 
 ## Accomplishments
 
-Fill from timestamped, reproducible evidence. Intended proof is one genuine cloud program, two fresh Chrome on-device interpretations, two deterministic results against that same program, a locally calculated threshold change, and an observed cloud-inference request count for both phases. If the public deployment or a model route remains unverified, record the current verification state here. Report fixture-based runtime tests separately from live model measurements.
+We recorded a genuine Gemini cloud compile and device inference in Chrome 158, where Chrome identified its Gemini Nano 4 component. One captured workflow made one successful cloud generation request and made zero further external requests while running private inference and changing scenarios. The test canaries were absent from the observed requests. A separate fresh offline report returned five cited fields. The deterministic runtime matched all 14 held-out synthetic outcomes. In a separate five-case browser comparison, AXIOVEIL matched all five expected decisions. Direct local reasoning matched two. Direct cloud reasoning returned two correct decisions and three request errors. Reproduction and measurement scope are available in the public repository’s evidence notes.
 
 ## What we learned
 
-Policies, evidence and decisions can have different computational homes. The compiler benefits from a capable cloud model. The private interpreter can see source text that never belongs in the compile request. A deterministic runtime can then verify multiple outcomes against the same rules.
+The reusable artifact is the policy. A capable cloud model can create it once. The private device can use it repeatedly to check evidence, compare proposals and explore how close a decision is to changing.
 
-## Technology and attribution
+## Judge access
 
-Firebase AI Logic, Firebase App Check, Chrome, React, TypeScript and Vite. List only the Gemini variants and Google services verified in the release. Created with Codex under entrant direction. The product scenario and benchmark inputs are synthetic. Confirm any further attribution and incorporated pre-existing-work disclosures.
+Open the hosted app and explore **Original offer**, **Revised offer** and **Missing certificate**. The public Spark build ships the actual validated Hydrogen program captured from development and evaluates it locally. It offers genuine live Nano extraction in a compatible desktop Chrome and an editable, labeled synthetic workflow on other devices. Fresh cloud compilation is demonstrated in the video and can be reproduced with an authorized Firebase project using the source instructions. No sign-in is needed to explore the hosted app.
 
-## Judge instructions
+## Technologies and disclosure
 
-Open the public test URL in recent desktop Google Chrome. Load the fictional procurement case. Inspect the public compiler payload, compile if a live provider is available, then prepare Chrome’s on-device model and read a private proposal. Compare a second proposal under the same program and inspect the cited evidence and counterfactual. Follow the README for local prerequisites, test and deployment instructions. Where a fixture is available, its label identifies its origin.
+Firebase AI Logic, Firebase App Check, Firebase Hosting, Gemini 4 Hydrogen, Gemini Nano 4 in Chrome, React, TypeScript and Vite. Built during BuildHybridAI with Codex under entrant direction. AXIOVEIL developed from an earlier same-window BOUNDARY prototype. The reports and benchmarks are synthetic. Source is Apache-2.0.

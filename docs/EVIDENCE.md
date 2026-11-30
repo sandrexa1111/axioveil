@@ -8,11 +8,23 @@ Tests used synthetic reports. Results refer to the recorded runs listed below.
 | Local evidence | Real Firebase AI Logic SDK device inference, desktop Chrome 158.0.8127.37. Chrome's diagnostics indicated `gemma4_component` 2026.11.3.1140 ready and `prompt_api_gemma4` available. The SDK reported device inference. Five source-cited fields were verified in 2.44 s in an online run with zero recorded page requests during extraction. |
 | Offline evidence | The same Chrome device route read a different synthetic report during network emulation while `navigator.onLine` was false. Five distinct source-cited fields were verified in 1.65 s with zero observed page requests during extraction. |
 | Private world changes | The demo capture observed one successful cloud generation POST and no further external application requests during private extraction and world changes. None of the checked synthetic canaries appeared in observed request URLs or bodies. The cloud request body measured 2,540 bytes, including SDK transport fields. The public prompt measured 2,320 UTF-8 bytes. |
-| Production Chrome | 1440 × 900 and 390 × 844. Verified policy outcomes, keyboard scenario selection, citations, program export, empty local/session report storage, cached app-shell offline reload and fresh local recalculation. Chrome without the device model exposed a disabled Nano action and kept manual evaluation available. |
+| Production Chrome | Checked the signed-out hosted release at 1440 × 900 and 390 × 844. A separate hosted run on the prepared Chrome profile returned five cited fields with the device receipt, zero requests during extraction, and no page errors. Verified policy outcomes, keyboard scenario selection, citations, program export, empty local/session report storage, cached app-shell offline reload and fresh local recalculation. Chrome without the device model exposed a disabled Nano action and kept manual evaluation available. |
 | Deterministic benchmark | 14 of 14 held-out synthetic policy cases matched independently specified outcomes using the bundled example policy and pre-typed facts. Counterfactual tests also compared threshold partitioning against exhaustive evaluation over a bounded 63-point grid. |
 | Security tests | Malformed and unsafe policy objects, unknown fields, wrong units, missing values, conflicting evidence, injection-shaped text and unsupported extraction formats were covered by unit tests. |
 
 Timings are observations from a single Apple Silicon Mac. A valid route receipt can contain no usable evidence if the selected lines fail verification. The runtime marks unsupported fields as unknown and requests review. Page-level traffic inspection supports the application's request boundary. It does not attest to network activity outside that observation scope.
+
+## Five-case live comparison
+
+The same five held-out synthetic reports were evaluated in real Chrome. Cloud-only used Gemini 4 Hydrogen through Firebase AI Logic. Local-only asked the Chrome model for a decision directly. AXIOVEIL reused the validated program from an earlier live compile and ran Nano evidence selection followed by the deterministic policy.
+
+| Route | Correct | Wrong | Request errors | Cloud inference POSTs during comparison |
+| --- | ---: | ---: | ---: | ---: |
+| Cloud-only | 2 | 0 | 3 | 5 |
+| Local-only | 2 | 3 | 0 | 0 |
+| AXIOVEIL, reusing the recorded program | 5 | 0 | 0 | 0 |
+
+Cloud-only sent 1,277 UTF-8 bytes of synthetic report text in 5,962 total SDK request-body bytes. AXIOVEIL’s earlier single compilation contained zero report bytes and had a 2,540-byte SDK request body. The three cloud errors count as unavailable outcomes. This is a small one-run comparison, and the scores describe these fixtures and observed conditions.
 
 ## Reproduce
 

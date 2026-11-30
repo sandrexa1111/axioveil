@@ -6,6 +6,8 @@
 
 Compile a procurement policy with cloud Gemini. Apply the validated program to confidential supplier evidence in Chrome. Explore what changes the decision without sending a new scenario to the cloud.
 
+[Open the hosted demo](https://axioveil-hybrid-2026.web.app) · [Reproduce the evidence](docs/EVIDENCE.md)
+
 ## The procurement case
 
 The public task defines what to check, such as price, supplier risk, and a mandatory compliance record. The private documents hold the actual quote, internal budget, risk estimate, and records for each proposal. A cloud-generated program describes the decision rules over named fields. A local model interprets the documents and the deterministic browser runtime applies the rules to their values.
@@ -14,7 +16,7 @@ Compile intelligence. Execute privately. Verify decisions.
 
 ## Quick start
 
-Use Node.js 22.12+ and recent desktop Google Chrome. Chrome’s Prompt API needs compatible hardware and at least 22 GB of free space on the profile volume before the initial model download. The model also needs an unmetered connection to download. Chrome manages the installed model. View its state at `chrome://on-device-internals`. [Firebase Web hybrid guide](https://firebase.google.com/docs/ai-logic/hybrid/web/get-started) · [Chrome Prompt API requirements](https://developer.chrome.com/docs/ai/prompt-api)
+Use Node.js 22.12+ and recent desktop Google Chrome. Chrome’s Prompt API needs compatible hardware and at least 22 GB of free space on the profile volume before the initial model download. The model also needs an unmetered connection to download. Chrome manages the installed model. View its state at `chrome://on-device-internals`. On the tested Chrome build, we enabled **Gemma 4 for Built-in AI** and **Prompt API for Gemini Nano multimodal input** in `chrome://flags`, restarted Chrome, and prepared the model from the app. [Firebase Web hybrid guide](https://firebase.google.com/docs/ai-logic/hybrid/web/get-started) · [Chrome Prompt API requirements](https://developer.chrome.com/docs/ai/prompt-api)
 
 ```sh
 npm ci
